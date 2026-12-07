@@ -12,3 +12,10 @@ __pycache__/
 # Local environment
 .env
 .DS_Store
+
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfvars.json
+.terraform.lock.hcl
