@@ -1,0 +1,63 @@
+"""Split the features into train, validation and test sets by time.
+
+Oldest 70% -> train, next 20% -> validation, newest 10% -> test.
+
+The split is by time, not random, so the model is always tested on
+transactions that happened after the ones it learned from, like in real life.
+
+Run from the model/ folder:
+    uv run python src/prepare_data.py
+"""
+
+import argparse
+from pathlib import Path
+
+import pandas as pd
+
+
+def find_cutoffs(times: pd.Series, train_share: float, val_share: float):
+    """Turn the percentages into two cut-off timestamps.
+
+    Splitting on a timestamp (not a row number) means transactions that
+    happened at the same moment always land in the same set.
+    """
+    train_end = times.quantile(train_share)
+    val_end = times.quantile(train_share + val_share)
+    return train_end, val_end
+
+
+def split(df: pd.DataFrame, train_end, val_end):
+    train = df[df["event_time"] < train_end]
+    val = df[(df["event_time"] >= train_end) & (df["event_time"] < val_end)]
+    test = df[df["event_time"] >= val_end]
+    return {"train": train, "validation": val, "test": test}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--input", default="../dataset/features.parquet")
+    parser.add_argument("--output-dir", default="../dataset/splits")
+    parser.add_argument("--train-share", type=float, default=0.7)
+    parser.add_argument("--val-share", type=float, default=0.2)
+    args = parser.parse_args()
+
+    df = pd.read_parquet(args.input)
+    df = df.sort_values("event_time").reset_index(drop=True)
+
+    train_end, val_end = find_cutoffs(df["event_time"], args.train_share, args.val_share)
+    parts = split(df, train_end, val_end)
+
+    out = Path(args.output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+
+    print(f"{'set':<11}{'rows':>11}{'share':>8}{'fraud':>8}{'fraud %':>9}   dates")
+    for name, part in parts.items():
+        part.to_parquet(out / f"{name}.parquet", index=False)
+        print(f"{name:<11}{len(part):>11,}{len(part) / len(df):>8.1%}"
+              f"{part['is_fraud'].sum():>8,}{part['is_fraud'].mean():>9.2%}   "
+              f"{part['event_time'].min():%Y-%m-%d} to {part['event_time'].max():%Y-%m-%d}")
+    print(f"\nSaved to {out}/")
+
+
+if __name__ == "__main__":
+    main()
