@@ -1,9 +1,26 @@
 [project]
 name = "fraud-model"
 version = "0.1.0"
-requires-python = ">=3.12"
+# Matches the AWS SageMaker scikit-learn image sagemaker-scikit-learn:1.9-0,
+# which runs this code in the pipeline. Keep every version below in step with
+# that image's uv.lock (deep-learning-containers, docker/sklearn/1.9-0).
+requires-python = "==3.12.*"
 dependencies = [
-    "pandas>=3.1.2",
-    "pyarrow>=26.0.1",
-    "scikit-learn>=1.9.1",
+    "pandas==2.2.3",
+    "pyarrow==26.0.1",
+    "scikit-learn==1.9.0",
+]
+
+[tool.uv]
+# Packages the ones above pull in, pinned to the image's versions too.
+constraint-dependencies = [
+    "joblib==1.5.3",
+    "narwhals==2.24.0",
+    "numpy==2.5.1",
+    "python-dateutil==2.9.0.post0",
+    "pytz==2026.2",
+    "scipy==1.18.0",
+    "six==1.17.0",
+    "threadpoolctl==3.6.0",
+    "tzdata==2026.3",
 ]
