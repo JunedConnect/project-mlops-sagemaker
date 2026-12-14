@@ -1,0 +1,229 @@
+"""Deploy the SageMaker Pipeline and run it.
+
+Steps (each one runs the matching script in src/ on the AWS scikit-learn image):
+
+    Features  (Processing)  raw CSV            -> features.parquet
+    Prepare   (Processing)  features.parquet   -> train / validation / test
+    Train     (Training)    train + validation -> model.tar.gz
+    Evaluate  (Processing)  model + test       -> evaluation.json
+    CheckPrAuc              pr_auc >= MIN_PR_AUC ?
+        yes -> Register     new model version in the registry
+        no  -> Fail         the run stops and says why
+
+Terraform creates the pipeline with a placeholder and ignores its definition.
+This script sends the real definition (upsert), starts a run, and waits for it.
+It exits with an error if the run fails, so a GitHub Actions job goes red.
+
+All settings are at the top of this file. Nothing has a default: every value
+is passed explicitly to the scripts in src/.
+
+Run from the model/ folder:
+    uv run python pipeline/pipeline.py
+"""
+
+import sys
+from pathlib import Path
+
+import boto3
+from sagemaker.core import image_uris
+from sagemaker.core.model_metrics import MetricsSource, ModelMetrics
+from sagemaker.core.processing import ScriptProcessor
+from sagemaker.core.shapes import (OutputDataConfig, ProcessingInput,
+                                   ProcessingOutput, ProcessingS3Input,
+                                   ProcessingS3Output)
+from sagemaker.core.training.configs import Compute, InputData, SourceCode
+from sagemaker.core.workflow.conditions import ConditionGreaterThanOrEqualTo
+from sagemaker.core.workflow.execution_variables import ExecutionVariables
+from sagemaker.core.workflow.functions import Join, JsonGet
+from sagemaker.core.workflow.pipeline_context import PipelineSession
+from sagemaker.core.workflow.properties import PropertyFile
+from sagemaker.mlops.workflow.condition_step import ConditionStep
+from sagemaker.mlops.workflow.fail_step import FailStep
+from sagemaker.mlops.workflow.model_step import ModelStep
+from sagemaker.mlops.workflow.pipeline import Pipeline
+from sagemaker.mlops.workflow.steps import ProcessingStep, TrainingStep
+from sagemaker.serve.model_builder import ModelBuilder
+from sagemaker.train.model_trainer import ModelTrainer
+
+# AWS Environment
+REGION = "eu-west-2"
+PIPELINE_NAME = "mlops-sagemaker-dev"
+ROLE_ARN = "arn:aws:iam::677276074604:role/mlops-sagemaker-dev-sagemaker-role"
+BUCKET = "mlops-sagemaker-dev-677276074604"
+MODEL_GROUP = "mlops-sagemaker-dev"
+INPUT_CSV = "s3://mlops-sagemaker-dev-677276074604/dataset/fraud_dataset.csv"
+
+# Compute
+SKLEARN_VERSION = "1.9-0"
+INSTANCE_TYPE = "ml.m5.xlarge"
+INSTANCE_COUNT = 1
+JOB_PREFIX = "fraud"
+RUNS_FOLDER = "pipeline-runs"
+
+# Data and training
+SAMPLE_CARDS = 0
+TRAIN_SHARE = 0.7
+VAL_SHARE = 0.2
+HYPERPARAMETERS = {
+    "learning-rate": 0.1,
+    "max-iter": 300,
+    "max-leaf-nodes": 31,
+    "l2-regularization": 10.0,
+}
+
+# Registration
+MIN_PR_AUC = 0.8
+APPROVAL_STATUS = "PendingManualApproval"
+CONTENT_TYPES = ["application/json"]
+
+# Waiting for the run
+WAIT_SECONDS = 60
+WAIT_MAX_CHECKS = 120
+
+MODEL_DIR = Path(__file__).resolve().parents[1]
+
+# Paths inside the SageMaker jobs
+PROCESSING = "/opt/ml/processing"
+TRAINING_DATA = "/opt/ml/input/data"
+TRAINING_MODEL = "/opt/ml/model"
+
+
+def run_folder(name: str) -> Join:
+    """s3://<bucket>/<runs folder>/<run id>/<name>, so every run keeps its own files."""
+    return Join(on="/", values=["s3:/", BUCKET, RUNS_FOLDER,
+                                ExecutionVariables.PIPELINE_EXECUTION_ID, name])
+
+
+def s3_input(name: str, s3_uri, local_folder: str) -> ProcessingInput:
+    return ProcessingInput(input_name=name, s3_input=ProcessingS3Input(
+        s3_uri=s3_uri, local_path=f"{PROCESSING}/{local_folder}",
+        s3_data_type="S3Prefix", s3_input_mode="File"))
+
+
+def s3_output(name: str, s3_uri) -> ProcessingOutput:
+    return ProcessingOutput(output_name=name, s3_output=ProcessingS3Output(
+        s3_uri=s3_uri, local_path=f"{PROCESSING}/{name}", s3_upload_mode="EndOfJob"))
+
+
+def build_pipeline() -> Pipeline:
+    session = PipelineSession(boto_session=boto3.Session(region_name=REGION),
+                              default_bucket=BUCKET)
+    image = image_uris.retrieve(framework="sklearn", region=REGION,
+                                version=SKLEARN_VERSION, instance_type=INSTANCE_TYPE)
+
+    processor = ScriptProcessor(role=ROLE_ARN, image_uri=image, command=["python3"],
+                                instance_count=INSTANCE_COUNT, instance_type=INSTANCE_TYPE,
+                                base_job_name=JOB_PREFIX, sagemaker_session=session)
+
+    # Features
+    csv_name = INPUT_CSV.rsplit("/", 1)[-1]
+    features = ProcessingStep(name="Features", step_args=processor.run(
+        code=str(MODEL_DIR / "src" / "features.py"),
+        inputs=[s3_input("raw", INPUT_CSV, "raw")],
+        outputs=[s3_output("features", run_folder("features"))],
+        arguments=["--input", f"{PROCESSING}/raw/{csv_name}",
+                   "--output", f"{PROCESSING}/features/features.parquet",
+                   "--sample-cards", str(SAMPLE_CARDS)]))
+    features_uri = features.properties.ProcessingOutputConfig.Outputs["features"].S3Output.S3Uri
+
+    # Split by time
+    prepare = ProcessingStep(name="Prepare", step_args=processor.run(
+        code=str(MODEL_DIR / "src" / "prepare_data.py"),
+        inputs=[s3_input("features", features_uri, "features")],
+        outputs=[s3_output("splits", run_folder("splits"))],
+        arguments=["--input", f"{PROCESSING}/features/features.parquet",
+                   "--output-dir", f"{PROCESSING}/splits",
+                   "--train-share", str(TRAIN_SHARE),
+                   "--val-share", str(VAL_SHARE)]))
+    splits_uri = prepare.properties.ProcessingOutputConfig.Outputs["splits"].S3Output.S3Uri
+
+    def split_file(name: str) -> Join:
+        return Join(on="/", values=[splits_uri, f"{name}.parquet"])
+
+    # Train
+    trainer = ModelTrainer(
+        training_image=image,
+        source_code=SourceCode(source_dir=str(MODEL_DIR / "src"), entry_script="train.py"),
+        compute=Compute(instance_type=INSTANCE_TYPE, instance_count=INSTANCE_COUNT),
+        output_data_config=OutputDataConfig(s3_output_path=run_folder("model")),
+        hyperparameters={"train": f"{TRAINING_DATA}/train",
+                         "validation": f"{TRAINING_DATA}/validation",
+                         "model-dir": TRAINING_MODEL,
+                         **HYPERPARAMETERS},
+        role=ROLE_ARN,
+        base_job_name=f"{JOB_PREFIX}-train",
+        input_s3_key_prefix=f"{PIPELINE_NAME}/code",
+        sagemaker_session=session,
+    )
+    train = TrainingStep(name="Train", step_args=trainer.train(input_data_config=[
+        InputData(channel_name="train", data_source=split_file("train")),
+        InputData(channel_name="validation", data_source=split_file("validation")),
+    ]))
+    model_uri = train.properties.ModelArtifacts.S3ModelArtifacts
+
+    # Evaluate on the test set
+    evaluation_file = PropertyFile(name="Evaluation", output_name="evaluation",
+                                   path="evaluation.json")
+    evaluate = ProcessingStep(name="Evaluate", property_files=[evaluation_file],
+                              step_args=processor.run(
+        code=str(MODEL_DIR / "src" / "evaluate.py"),
+        inputs=[s3_input("model", model_uri, "model"),
+                s3_input("test", split_file("test"), "test")],
+        outputs=[s3_output("evaluation", run_folder("evaluation"))],
+        arguments=["--model-dir", f"{PROCESSING}/model",
+                   "--test", f"{PROCESSING}/test/test.parquet",
+                   "--output-dir", f"{PROCESSING}/evaluation"]))
+    evaluation_uri = evaluate.properties.ProcessingOutputConfig.Outputs["evaluation"].S3Output.S3Uri
+
+    # Register if good enough
+    model = ModelBuilder(s3_model_data_url=model_uri, image_uri=image,
+                         role_arn=ROLE_ARN, sagemaker_session=session)
+    register = ModelStep(name="Register", step_args=model.register(
+        model_package_group_name=MODEL_GROUP,
+        approval_status=APPROVAL_STATUS,
+        content_types=CONTENT_TYPES, response_types=CONTENT_TYPES,
+        model_metrics=ModelMetrics(model_statistics=MetricsSource(
+            s3_uri=Join(on="/", values=[evaluation_uri, "evaluation.json"]),
+            content_type="application/json")),
+    ))
+
+    # Otherwise fail
+    pr_auc = JsonGet(step_name=evaluate.name, property_file=evaluation_file,
+                     json_path="binary_classification_metrics.pr_auc.value")
+    fail = FailStep(name="PrAucTooLow",
+                    error_message=f"Test PR-AUC is below {MIN_PR_AUC}")
+
+    check = ConditionStep(name="CheckPrAuc",
+                          conditions=[ConditionGreaterThanOrEqualTo(left=pr_auc, right=MIN_PR_AUC)],
+                          if_steps=[register], else_steps=[fail])
+
+    return Pipeline(name=PIPELINE_NAME,
+                    steps=[features, prepare, train, evaluate, check],
+                    sagemaker_session=session)
+
+
+def main():
+    pipeline = build_pipeline()
+
+    pipeline.upsert(role_arn=ROLE_ARN)
+    print(f"Deployed pipeline {PIPELINE_NAME}")
+
+    execution = pipeline.start()
+    print(f"Started run {execution.arn}")
+
+    try:
+        execution.wait(delay=WAIT_SECONDS, max_attempts=WAIT_MAX_CHECKS)
+    except Exception as error:
+        print(f"Run did not succeed: {error}")
+
+    for step in reversed(execution.list_steps()):
+        print(f"  {step['StepName']:<14}{step['StepStatus']:<12}{step.get('FailureReason', '')}")
+
+    status = execution.describe()["PipelineExecutionStatus"]
+    print(f"Run finished: {status}")
+    if status != "Succeeded":
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

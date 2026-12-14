@@ -9,7 +9,8 @@ happened BEFORE it. Otherwise the model learns from the future and its test
 scores look better than real life.
 
 Run from the model/ folder:
-    uv run python src/features.py
+    uv run python src/features.py --input ../dataset/fraud_dataset.csv \
+        --output ../dataset/features.parquet --sample-cards 0
 """
 
 import argparse
@@ -55,7 +56,7 @@ def distance_km(lat1, lon1, lat2, lon2):
 def add_transaction_features(df: pd.DataFrame) -> pd.DataFrame:
     """Features that only need the transaction itself."""
     df["hour"] = df["event_time"].dt.hour
-    df["day_of_week"] = df["event_time"].dt.dayofweek  # 0 = Monday
+    df["day_of_week"] = df["event_time"].dt.day_of_week  # 0 = Monday
     df["age"] = (df["event_time"] - df["dob"]).dt.days // 365
     df["distance_km"] = distance_km(df["lat"], df["long"],
                                     df["merch_lat"], df["merch_long"])
@@ -76,9 +77,11 @@ def add_card_features(df: pd.DataFrame) -> pd.DataFrame:
         r = by_card.rolling(window, on="event_time", closed="left")["amt"]
         return getattr(r, how)().to_numpy()
 
-    df["card_txn_count_1h"] = rolling("1h", "count")
-    df["card_txn_count_24h"] = rolling("24h", "count")
-    df["card_amt_sum_24h"] = rolling("24h", "sum")
+    # An empty window means "no earlier transactions", so counts and sums are 0.
+    df["card_txn_count_1h"] = np.nan_to_num(rolling("1h", "count"))
+    df["card_txn_count_24h"] = np.nan_to_num(rolling("24h", "count"))
+    df["card_amt_sum_24h"] = np.nan_to_num(rolling("24h", "sum"))
+    # A mean of nothing is unknown, so it stays empty. The model handles empty values.
     df["card_amt_mean_30d"] = rolling("30D", "mean")
 
     # How unusual is this amount for this card? 21.0 means 21x its normal spend.
@@ -91,9 +94,9 @@ def add_card_features(df: pd.DataFrame) -> pd.DataFrame:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--input", default="../dataset/fraud_dataset.csv")
-    parser.add_argument("--output", default="../dataset/features.parquet")
-    parser.add_argument("--sample-cards", type=int, default=0,
+    parser.add_argument("--input", required=True)
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--sample-cards", type=int, required=True,
                         help="Only use this many cards (0 = all). Handy for quick test runs.")
     args = parser.parse_args()
 

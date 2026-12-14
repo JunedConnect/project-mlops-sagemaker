@@ -12,7 +12,8 @@ Works locally and as a SageMaker Processing Job. In SageMaker the model
 arrives zipped as model.tar.gz, so it is unpacked first.
 
 Run from the model/ folder:
-    uv run python src/evaluate.py
+    uv run python src/evaluate.py --test ../dataset/splits/test.parquet \
+        --model-dir artifacts --output-dir artifacts
 """
 
 import argparse
@@ -40,9 +41,9 @@ def load_model(model_dir: Path):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--test", default="../dataset/splits/test.parquet")
-    parser.add_argument("--model-dir", default="artifacts")
-    parser.add_argument("--output-dir", default="artifacts")
+    parser.add_argument("--test", required=True)
+    parser.add_argument("--model-dir", required=True)
+    parser.add_argument("--output-dir", required=True)
     args = parser.parse_args()
 
     model, metadata = load_model(Path(args.model_dir))

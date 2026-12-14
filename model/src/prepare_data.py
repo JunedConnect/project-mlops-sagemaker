@@ -6,7 +6,8 @@ The split is by time, not random, so the model is always tested on
 transactions that happened after the ones it learned from, like in real life.
 
 Run from the model/ folder:
-    uv run python src/prepare_data.py
+    uv run python src/prepare_data.py --input ../dataset/features.parquet \
+        --output-dir ../dataset/splits --train-share 0.7 --val-share 0.2
 """
 
 import argparse
@@ -35,10 +36,10 @@ def split(df: pd.DataFrame, train_end, val_end):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--input", default="../dataset/features.parquet")
-    parser.add_argument("--output-dir", default="../dataset/splits")
-    parser.add_argument("--train-share", type=float, default=0.7)
-    parser.add_argument("--val-share", type=float, default=0.2)
+    parser.add_argument("--input", required=True)
+    parser.add_argument("--output-dir", required=True)
+    parser.add_argument("--train-share", type=float, required=True)
+    parser.add_argument("--val-share", type=float, required=True)
     args = parser.parse_args()
 
     df = pd.read_parquet(args.input)

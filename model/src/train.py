@@ -7,17 +7,17 @@
 
 The test set is NOT used here. evaluate.py scores it once, at the end.
 
-Works locally and as a SageMaker Training Job. SageMaker passes the data
-folders and the output folder through environment variables (SM_CHANNEL_*,
-SM_MODEL_DIR). Locally, the defaults point at the files in dataset/.
+Works locally and as a SageMaker Training Job. Every argument is required:
+in SageMaker, pipeline/pipeline.py passes them all as hyperparameters.
 
 Run from the model/ folder:
-    uv run python src/train.py
+    uv run python src/train.py --train ../dataset/splits/train.parquet \
+        --validation ../dataset/splits/validation.parquet --model-dir artifacts \
+        --learning-rate 0.1 --max-iter 300 --max-leaf-nodes 31 --l2-regularization 10.0
 """
 
 import argparse
 import json
-import os
 import time
 from pathlib import Path
 
@@ -89,18 +89,15 @@ def choose_threshold(y_true, probs):
 
 def main():
     parser = argparse.ArgumentParser()
-    # Where the data is and where the model goes (SageMaker sets these).
-    parser.add_argument("--train", default=os.environ.get(
-        "SM_CHANNEL_TRAIN", "../dataset/splits/train.parquet"))
-    parser.add_argument("--validation", default=os.environ.get(
-        "SM_CHANNEL_VALIDATION", "../dataset/splits/validation.parquet"))
-    parser.add_argument("--model-dir", default=os.environ.get(
-        "SM_MODEL_DIR", "artifacts"))
+    # Where the data is and where the model goes.
+    parser.add_argument("--train", required=True)
+    parser.add_argument("--validation", required=True)
+    parser.add_argument("--model-dir", required=True)
     # Hyperparameters: settings you choose, not learned from the data.
-    parser.add_argument("--learning-rate", type=float, default=0.1)
-    parser.add_argument("--max-iter", type=int, default=300)
-    parser.add_argument("--max-leaf-nodes", type=int, default=31)
-    parser.add_argument("--l2-regularization", type=float, default=10.0)
+    parser.add_argument("--learning-rate", type=float, required=True)
+    parser.add_argument("--max-iter", type=int, required=True)
+    parser.add_argument("--max-leaf-nodes", type=int, required=True)
+    parser.add_argument("--l2-regularization", type=float, required=True)
     args = parser.parse_args()
 
     X_train, y_train = load(args.train)
