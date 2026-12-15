@@ -95,9 +95,9 @@ resource "aws_sagemaker_model_package_group" "this" {
   model_package_group_name = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}"
 }
 
-resource "aws_sagemaker_pipeline" "this" {
-  pipeline_name         = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}"
-  pipeline_display_name = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}"
+resource "aws_sagemaker_pipeline" "data" {
+  pipeline_name         = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-data-pipeline"
+  pipeline_display_name = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-data-pipeline"
   role_arn              = aws_iam_role.sagemaker.arn
 
   pipeline_definition = jsonencode({
@@ -105,7 +105,26 @@ resource "aws_sagemaker_pipeline" "this" {
     Steps = [{
       Name      = "Placeholder"
       Type      = "Fail"
-      Arguments = { ErrorMessage = "Placeholder: run model/pipeline/pipeline.py to deploy the real pipeline" }
+      Arguments = { ErrorMessage = "Placeholder: run model/pipeline/data_pipeline.py to deploy the real pipeline" }
+    }]
+  })
+
+  lifecycle {
+    ignore_changes = [pipeline_definition]
+  }
+}
+
+resource "aws_sagemaker_pipeline" "training" {
+  pipeline_name         = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-training-pipeline"
+  pipeline_display_name = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-training-pipeline"
+  role_arn              = aws_iam_role.sagemaker.arn
+
+  pipeline_definition = jsonencode({
+    Version = "2020-12-01"
+    Steps = [{
+      Name      = "Placeholder"
+      Type      = "Fail"
+      Arguments = { ErrorMessage = "Placeholder: run model/pipeline/training_pipeline.py to deploy the real pipeline" }
     }]
   })
 

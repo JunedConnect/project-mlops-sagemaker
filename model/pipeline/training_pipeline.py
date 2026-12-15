@@ -15,7 +15,7 @@ This script only DEPLOYS it: it sends the scripts and the definition to AWS
 (upsert). It does not run it. GitHub Actions deploys it whenever the code
 changes, and starts runs separately (the sagemaker-pipeline workflow), the same
 way the Lambda starts the data pipeline:
-    aws sagemaker start-pipeline-execution --pipeline-name mlops-sagemaker-dev
+    aws sagemaker start-pipeline-execution --pipeline-name mlops-sagemaker-dev-training-pipeline
 
 All settings are at the top of this file. Nothing has a default: every value
 is passed explicitly to the scripts in src/training/.
@@ -53,9 +53,10 @@ from sagemaker.train.model_trainer import ModelTrainer
 
 # AWS Environment
 REGION = "eu-west-2"
-PIPELINE_NAME = "mlops-sagemaker-dev"
+PIPELINE_NAME = "mlops-sagemaker-dev-training-pipeline"
 ROLE_ARN = "arn:aws:iam::677276074604:role/mlops-sagemaker-dev-sagemaker-role"
 BUCKET = "mlops-sagemaker-dev-677276074604"
+PIPELINES_FOLDER = "pipelines"
 MODEL_GROUP = "mlops-sagemaker-dev"
 TRANSACTIONS_GROUP = "mlops-sagemaker-dev-transactions"
 
@@ -64,7 +65,6 @@ SKLEARN_VERSION = "1.9-0"
 INSTANCE_TYPE = "ml.m5.xlarge"
 INSTANCE_COUNT = 1
 JOB_PREFIX = "fraud"
-RUNS_FOLDER = "pipeline-runs"
 
 # Data and training
 HISTORY_MONTHS = 24
@@ -91,8 +91,8 @@ TRAINING_MODEL = "/opt/ml/model"
 
 
 def run_folder(name: str) -> Join:
-    """s3://<bucket>/<runs folder>/<run id>/<name>, so every run keeps its own files."""
-    return Join(on="/", values=["s3:/", BUCKET, RUNS_FOLDER,
+    """s3://<bucket>/pipelines/<pipeline name>/runs/<run id>/<name>, so every run keeps its own files."""
+    return Join(on="/", values=["s3:/", BUCKET, PIPELINES_FOLDER, PIPELINE_NAME, "runs",
                                 ExecutionVariables.PIPELINE_EXECUTION_ID, name])
 
 
@@ -108,8 +108,9 @@ def s3_output(name: str, s3_uri) -> ProcessingOutput:
 
 
 def build_pipeline() -> Pipeline:
+    # The SDK uploads the step scripts to s3://<bucket>/<PIPELINES_FOLDER>/<pipeline name>/.
     session = PipelineSession(boto_session=boto3.Session(region_name=REGION),
-                              default_bucket=BUCKET)
+                              default_bucket=BUCKET, default_bucket_prefix=PIPELINES_FOLDER)
     image = image_uris.retrieve(framework="sklearn", region=REGION,
                                 version=SKLEARN_VERSION, instance_type=INSTANCE_TYPE)
 

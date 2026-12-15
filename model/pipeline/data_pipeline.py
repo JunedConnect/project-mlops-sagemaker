@@ -2,8 +2,8 @@
 
 Steps (each one runs a script in src/data/ on the AWS scikit-learn image):
 
-    Clean   (Processing)  the raw CSV given in RawFile -> dataset/clean/transactions.parquet
-    Ingest  (Processing)  dataset/clean/transactions.parquet -> features -> feature store
+    Clean   (Processing)  dataset/raw/<FileName>.csv -> dataset/clean/<FileName>.parquet
+    Ingest  (Processing)  dataset/clean/<FileName>.parquet -> features -> feature store
                           (reads 30 days of history from the offline store,
                            writes only NEW transactions to the offline store and
                            each changed card's latest state to the online store)
@@ -11,14 +11,19 @@ Steps (each one runs a script in src/data/ on the AWS scikit-learn image):
 Ingest only starts if Clean succeeded, so bad raw data never reaches the
 feature store.
 
+FileName is the raw file's name without .csv (e.g. fraud_dataset_2019_q1).
+Each run's clean file has the same name as its raw file, so it is easy to see
+which raw file it came from, and two runs never write over each other's file.
+
 This script only DEPLOYS the pipeline (sends the steps and the scripts to
 AWS). It does not run it. Runs are started by the Lambda function in
-terraform/lambda/ whenever a new file lands in dataset/raw/, and it passes that file
-in as RawFile. RawFile has no default, so a run cannot start without one.
+terraform/lambda/ whenever a new file lands in dataset/raw/, and it passes the
+file's name in as FileName. FileName has no default, so a run cannot start
+without one.
 
 To start a run by hand instead:
-    aws sagemaker start-pipeline-execution --pipeline-name mlops-sagemaker-dev-data \
-        --pipeline-parameters Name=RawFile,Value=s3://<bucket>/dataset/raw/<file>.csv
+    aws sagemaker start-pipeline-execution --pipeline-name mlops-sagemaker-dev-data-pipeline \
+        --pipeline-parameters Name=FileName,Value=fraud_dataset_2019_q1
 
 All settings are at the top of this file. Nothing has a default: every value
 is passed explicitly to the scripts in src/data/.
@@ -34,6 +39,7 @@ from sagemaker.core import image_uris
 from sagemaker.core.processing import FrameworkProcessor, ScriptProcessor
 from sagemaker.core.shapes import (ProcessingInput, ProcessingOutput,
                                    ProcessingS3Input, ProcessingS3Output)
+from sagemaker.core.workflow.functions import Join
 from sagemaker.core.workflow.parameters import ParameterString
 from sagemaker.core.workflow.pipeline_context import PipelineSession
 from sagemaker.mlops.workflow.pipeline import Pipeline
@@ -41,10 +47,12 @@ from sagemaker.mlops.workflow.steps import ProcessingStep
 
 # AWS Environment
 REGION = "eu-west-2"
-PIPELINE_NAME = "mlops-sagemaker-dev-data"
+PIPELINE_NAME = "mlops-sagemaker-dev-data-pipeline"
 ROLE_ARN = "arn:aws:iam::677276074604:role/mlops-sagemaker-dev-sagemaker-role"
 BUCKET = "mlops-sagemaker-dev-677276074604"
+RAW_FOLDER = "s3://mlops-sagemaker-dev-677276074604/dataset/raw"
 CLEAN_FOLDER = "s3://mlops-sagemaker-dev-677276074604/dataset/clean"
+PIPELINES_FOLDER = "pipelines"
 TRANSACTIONS_GROUP = "mlops-sagemaker-dev-transactions"
 CARDS_GROUP = "mlops-sagemaker-dev-cards"
 
@@ -76,10 +84,14 @@ def s3_output(name: str, s3_uri) -> ProcessingOutput:
 
 
 def build_pipeline() -> Pipeline:
+    # The SDK uploads the step scripts to s3://<bucket>/<PIPELINES_FOLDER>/<pipeline name>/.
     session = PipelineSession(boto_session=boto3.Session(region_name=REGION),
-                              default_bucket=BUCKET)
-    # Which raw file to clean, given when a run starts (by the Lambda function).
-    raw_file = ParameterString(name="RawFile")
+                              default_bucket=BUCKET, default_bucket_prefix=PIPELINES_FOLDER)
+    # Which raw file to process, given when a run starts (by the Lambda function).
+    # The file paths are built from it when the run starts.
+    file_name = ParameterString(name="FileName")
+    raw_file = Join(on="", values=[RAW_FOLDER, "/", file_name, ".csv"])
+    clean_file = Join(on="", values=[CLEAN_FOLDER, "/", file_name, ".parquet"])
 
     image = image_uris.retrieve(framework="sklearn", region=REGION,
                                 version=SKLEARN_VERSION, instance_type=INSTANCE_TYPE)
@@ -93,8 +105,7 @@ def build_pipeline() -> Pipeline:
         inputs=[s3_input("raw", raw_file, "raw")],
         outputs=[s3_output("clean", CLEAN_FOLDER)],
         arguments=["--input", f"{PROCESSING}/raw",
-                   "--output", f"{PROCESSING}/clean/transactions.parquet"]))
-    clean_uri = clean.properties.ProcessingOutputConfig.Outputs["clean"].S3Output.S3Uri
+                   "--output", Join(on="", values=[f"{PROCESSING}/clean/", file_name, ".parquet"])]))
 
     # Ingest: ingest.py imports features.py, so the whole src/data/ folder goes up.
     ingest_processor = FrameworkProcessor(role=ROLE_ARN, image_uri=image, command=["python3"],
@@ -104,11 +115,14 @@ def build_pipeline() -> Pipeline:
     # store's S3 folder when the feature group is created, so look it up.
     store_uri = boto3.client("sagemaker", region_name=REGION).describe_feature_group(
         FeatureGroupName=TRANSACTIONS_GROUP)["OfflineStoreConfig"]["S3StorageConfig"]["ResolvedOutputS3Uri"]
-    ingest = ProcessingStep(name="Ingest", step_args=ingest_processor.run(
+    # Ingest reads only this run's clean file, not the whole clean folder.
+    # It names the file directly instead of using Clean's output, so depends_on
+    # is what makes it wait for Clean.
+    ingest = ProcessingStep(name="Ingest", depends_on=[clean], step_args=ingest_processor.run(
         code="ingest.py",
         source_dir=str(MODEL_DIR / "src" / "data"),
-        inputs=[s3_input("clean", clean_uri, "clean")],
-        arguments=["--input", f"{PROCESSING}/clean/transactions.parquet",
+        inputs=[s3_input("clean", clean_file, "clean")],
+        arguments=["--input", f"{PROCESSING}/clean",
                    "--offline-store", store_uri,
                    "--region", REGION,
                    "--transactions-group", TRANSACTIONS_GROUP,
@@ -116,7 +130,7 @@ def build_pipeline() -> Pipeline:
                    "--sample-cards", str(SAMPLE_CARDS),
                    "--workers", str(INGEST_WORKERS)]))
 
-    return Pipeline(name=PIPELINE_NAME, parameters=[raw_file], steps=[clean, ingest],
+    return Pipeline(name=PIPELINE_NAME, parameters=[file_name], steps=[clean, ingest],
                     sagemaker_session=session)
 
 

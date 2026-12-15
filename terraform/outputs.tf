@@ -13,8 +13,6 @@
 #   value       = module.podidentity.external_secrets_role_arn
 # }
 
-# Read by model/pipeline/pipeline.py
-
 output "sagemaker_role_arn" {
   description = "ARN of the SageMaker execution role"
   value       = aws_iam_role.sagemaker.arn
@@ -25,9 +23,14 @@ output "bucket_name" {
   value       = aws_s3_bucket.this.id
 }
 
-output "pipeline_name" {
+output "data_pipeline_name" {
+  description = "Name of the SageMaker data pipeline"
+  value       = aws_sagemaker_pipeline.data.pipeline_name
+}
+
+output "training_pipeline_name" {
   description = "Name of the SageMaker training pipeline"
-  value       = aws_sagemaker_pipeline.this.pipeline_name
+  value       = aws_sagemaker_pipeline.training.pipeline_name
 }
 
 output "model_package_group_name" {

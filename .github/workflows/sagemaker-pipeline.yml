@@ -21,7 +21,7 @@ jobs:
 
       - name: Run the training pipeline
         run: |
-          ARN=$(aws sagemaker start-pipeline-execution --pipeline-name mlops-sagemaker-dev \
+          ARN=$(aws sagemaker start-pipeline-execution --pipeline-name mlops-sagemaker-dev-training-pipeline \
             --query PipelineExecutionArn --output text)
           echo "Started $ARN"
           while true; do

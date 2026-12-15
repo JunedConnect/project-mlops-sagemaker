@@ -25,7 +25,7 @@ in S3, so a file uploaded within 15 minutes of the previous one may not see
 that file's transactions yet.
 
 Run from the model/ folder (this writes to AWS):
-    uv run python src/data/ingest.py --input ../dataset/clean/transactions.parquet \
+    uv run python src/data/ingest.py --input ../dataset/clean/fraud_dataset_2019_q1.parquet \
         --offline-store s3://<bucket>/feature-store/<...>/data \
         --region eu-west-2 \
         --transactions-group mlops-sagemaker-dev-transactions \
@@ -166,14 +166,14 @@ def write(client, group: str, df: pd.DataFrame, workers: int) -> None:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--input", required=True, help="Clean transactions Parquet (from clean.py).")
+    parser.add_argument("--input", required=True, help="Clean Parquet file from clean.py, or a folder holding it.")
     parser.add_argument("--offline-store", required=True,
                         help="S3 folder of the transactions group's offline store.")
     parser.add_argument("--region", required=True)
     parser.add_argument("--transactions-group", required=True)
     parser.add_argument("--cards-group", required=True)
     parser.add_argument("--sample-cards", type=int, required=True,
-                        help="Only use this many cards (0 = all). Handy for a quick test.")
+                        help="Only use this many cards, the same ones in every file (0 = all). Handy for a quick test.")
     parser.add_argument("--workers", type=int, required=True,
                         help="How many records to send at the same time.")
     args = parser.parse_args()
@@ -181,8 +181,10 @@ def main():
     start = time.time()
     new = pd.read_parquet(args.input)
     if args.sample_cards:
-        # Sample whole cards, not random rows, so each card keeps its full history.
-        keep = new["cc_num"].drop_duplicates().sample(args.sample_cards, random_state=42)
+        # Keep whole cards, not random rows, so each card keeps its full history.
+        # Take the lowest card numbers rather than a random pick, so every file
+        # keeps the SAME cards and their history carries over from file to file.
+        keep = new["cc_num"].drop_duplicates().nsmallest(args.sample_cards)
         new = new[new["cc_num"].isin(keep)]
     print(f"Read {len(new):,} clean transactions")
 

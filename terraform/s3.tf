@@ -90,7 +90,7 @@ resource "aws_iam_role_policy_attachment" "lambda_logs" {
 data "aws_iam_policy_document" "lambda_start_pipeline" {
   statement {
     actions   = ["sagemaker:StartPipelineExecution"]
-    resources = ["arn:aws:sagemaker:eu-west-2:${data.aws_caller_identity.current.account_id}:pipeline/${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-data"]
+    resources = [aws_sagemaker_pipeline.data.arn]
   }
 }
 
@@ -117,7 +117,7 @@ resource "aws_lambda_function" "raw_data" {
 
   environment {
     variables = {
-      PIPELINE_NAME = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-data"
+      PIPELINE_NAME = aws_sagemaker_pipeline.data.pipeline_name
     }
   }
 }

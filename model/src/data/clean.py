@@ -18,8 +18,8 @@ tidy, trusted file for the Ingest step to read:
 SageMaker copies the raw file into).
 
 Run from the model/ folder:
-    uv run python src/data/clean.py --input ../dataset/fraud_dataset.csv \
-        --output ../dataset/clean/transactions.parquet
+    uv run python src/data/clean.py --input ../dataset/split/fraud_dataset_2019_q1.csv \
+        --output ../dataset/clean/fraud_dataset_2019_q1.parquet
 """
 
 import argparse
