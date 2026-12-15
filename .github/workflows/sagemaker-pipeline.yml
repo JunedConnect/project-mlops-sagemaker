@@ -1,0 +1,39 @@
+name: sagemaker-pipeline
+
+on:
+  workflow_dispatch:
+
+jobs:
+  sagemaker-pipeline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Login to AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_GITHUB_ROLE_ARN }}
+          role-session-name: github-actions-session
+          aws-region: eu-west-2
+
+      - name: Run the training pipeline
+        run: |
+          ARN=$(aws sagemaker start-pipeline-execution --pipeline-name mlops-sagemaker-dev \
+            --query PipelineExecutionArn --output text)
+          echo "Started $ARN"
+          while true; do
+            STATUS=$(aws sagemaker describe-pipeline-execution --pipeline-execution-arn "$ARN" \
+              --query PipelineExecutionStatus --output text)
+            echo "$(date +%H:%M) $STATUS"
+            case "$STATUS" in
+              Executing|Stopping) sleep 60 ;;
+              Succeeded) exit 0 ;;
+              *)
+                aws sagemaker list-pipeline-execution-steps --pipeline-execution-arn "$ARN" \
+                  --query 'PipelineExecutionSteps[].[StepName,StepStatus,FailureReason]' --output table
+                exit 1 ;;
+            esac
+          done

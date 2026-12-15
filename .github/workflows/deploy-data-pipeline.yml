@@ -1,0 +1,43 @@
+name: deploy-data-pipeline
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - dev
+    paths:
+      - model/pipeline/data_pipeline.py
+      - model/src/data/**
+
+jobs:
+  deploy-data-pipeline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+      contents: read
+    defaults:
+      run:
+        working-directory: ./model
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Login to AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_GITHUB_ROLE_ARN }}
+          role-session-name: github-actions-session
+          aws-region: eu-west-2
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.6"
+
+      - name: Install dependencies
+        run: uv sync --group dev
+
+      - name: Deploy the data pipeline
+        run: uv run python pipeline/data_pipeline.py
