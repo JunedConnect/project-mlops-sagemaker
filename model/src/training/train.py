@@ -8,10 +8,10 @@
 The test set is NOT used here. evaluate.py scores it once, at the end.
 
 Works locally and as a SageMaker Training Job. Every argument is required:
-in SageMaker, pipeline/pipeline.py passes them all as hyperparameters.
+in SageMaker, pipeline/training_pipeline.py passes them all as hyperparameters.
 
 Run from the model/ folder:
-    uv run python src/train.py --train ../dataset/splits/train.parquet \
+    uv run python src/training/train.py --train ../dataset/splits/train.parquet \
         --validation ../dataset/splits/validation.parquet --model-dir artifacts \
         --learning-rate 0.1 --max-iter 300 --max-leaf-nodes 31 --l2-regularization 10.0
 """
@@ -33,6 +33,8 @@ from sklearn.preprocessing import OrdinalEncoder
 
 # The 13 inputs the model uses, in this exact order. Serving must send them
 # in the same order. IDs, event_time and is_fraud are deliberately left out.
+# src/data/features.py has an identical copy (the data pipeline cannot import
+# from here); if you change one, change the other.
 FEATURES = [
     "category",                                     # text, encoded below
     "amt", "city_pop",

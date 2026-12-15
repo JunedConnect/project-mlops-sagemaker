@@ -12,7 +12,7 @@ Works locally and as a SageMaker Processing Job. In SageMaker the model
 arrives zipped as model.tar.gz, so it is unpacked first.
 
 Run from the model/ folder:
-    uv run python src/evaluate.py --test ../dataset/splits/test.parquet \
+    uv run python src/training/evaluate.py --test ../dataset/splits/test.parquet \
         --model-dir artifacts --output-dir artifacts
 """
 

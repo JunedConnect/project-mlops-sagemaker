@@ -1,8 +1,8 @@
-"""Deploy the SageMaker Pipeline and run it.
+"""Deploy the training pipeline.
 
-Steps (each one runs the matching script in src/ on the AWS scikit-learn image):
+Steps (each one runs a script on the AWS scikit-learn image):
 
-    Features  (Processing)  raw CSV            -> features.parquet
+    Load      (Processing)  offline feature store -> features.parquet
     Prepare   (Processing)  features.parquet   -> train / validation / test
     Train     (Training)    train + validation -> model.tar.gz
     Evaluate  (Processing)  model + test       -> evaluation.json
@@ -11,17 +11,23 @@ Steps (each one runs the matching script in src/ on the AWS scikit-learn image):
         no  -> Fail         the run stops and says why
 
 Terraform creates the pipeline with a placeholder and ignores its definition.
-This script sends the real definition (upsert), starts a run, and waits for it.
-It exits with an error if the run fails, so a GitHub Actions job goes red.
+This script only DEPLOYS it: it sends the scripts and the definition to AWS
+(upsert). It does not run it. GitHub Actions deploys it whenever the code
+changes, and starts runs separately (the sagemaker-pipeline workflow), the same
+way the Lambda starts the data pipeline:
+    aws sagemaker start-pipeline-execution --pipeline-name mlops-sagemaker-dev
 
 All settings are at the top of this file. Nothing has a default: every value
-is passed explicitly to the scripts in src/.
+is passed explicitly to the scripts in src/training/.
+
+Training reads the features the data pipeline (pipeline/data_pipeline.py) wrote
+to the offline feature store, so a run needs the data pipeline to have run at
+least once, and about 15 minutes for AWS to write the offline files.
 
 Run from the model/ folder:
-    uv run python pipeline/pipeline.py
+    uv run python pipeline/training_pipeline.py
 """
 
-import sys
 from pathlib import Path
 
 import boto3
@@ -51,7 +57,7 @@ PIPELINE_NAME = "mlops-sagemaker-dev"
 ROLE_ARN = "arn:aws:iam::677276074604:role/mlops-sagemaker-dev-sagemaker-role"
 BUCKET = "mlops-sagemaker-dev-677276074604"
 MODEL_GROUP = "mlops-sagemaker-dev"
-INPUT_CSV = "s3://mlops-sagemaker-dev-677276074604/dataset/fraud_dataset.csv"
+TRANSACTIONS_GROUP = "mlops-sagemaker-dev-transactions"
 
 # Compute
 SKLEARN_VERSION = "1.9-0"
@@ -61,7 +67,7 @@ JOB_PREFIX = "fraud"
 RUNS_FOLDER = "pipeline-runs"
 
 # Data and training
-SAMPLE_CARDS = 0
+HISTORY_MONTHS = 24
 TRAIN_SHARE = 0.7
 VAL_SHARE = 0.2
 HYPERPARAMETERS = {
@@ -75,10 +81,6 @@ HYPERPARAMETERS = {
 MIN_PR_AUC = 0.8
 APPROVAL_STATUS = "PendingManualApproval"
 CONTENT_TYPES = ["application/json"]
-
-# Waiting for the run
-WAIT_SECONDS = 60
-WAIT_MAX_CHECKS = 120
 
 MODEL_DIR = Path(__file__).resolve().parents[1]
 
@@ -115,20 +117,22 @@ def build_pipeline() -> Pipeline:
                                 instance_count=INSTANCE_COUNT, instance_type=INSTANCE_TYPE,
                                 base_job_name=JOB_PREFIX, sagemaker_session=session)
 
-    # Features
-    csv_name = INPUT_CSV.rsplit("/", 1)[-1]
-    features = ProcessingStep(name="Features", step_args=processor.run(
-        code=str(MODEL_DIR / "src" / "features.py"),
-        inputs=[s3_input("raw", INPUT_CSV, "raw")],
+    # Load from the offline feature store. AWS picks the store's S3 folder when the
+    # feature group is created, so look it up rather than typing it in.
+    store_uri = boto3.client("sagemaker", region_name=REGION).describe_feature_group(
+        FeatureGroupName=TRANSACTIONS_GROUP)["OfflineStoreConfig"]["S3StorageConfig"]["ResolvedOutputS3Uri"]
+    load = ProcessingStep(name="Load", step_args=processor.run(
+        code=str(MODEL_DIR / "src" / "training" / "load_features.py"),
+        inputs=[s3_input("store", store_uri, "store")],
         outputs=[s3_output("features", run_folder("features"))],
-        arguments=["--input", f"{PROCESSING}/raw/{csv_name}",
+        arguments=["--input", f"{PROCESSING}/store",
                    "--output", f"{PROCESSING}/features/features.parquet",
-                   "--sample-cards", str(SAMPLE_CARDS)]))
-    features_uri = features.properties.ProcessingOutputConfig.Outputs["features"].S3Output.S3Uri
+                   "--history-months", str(HISTORY_MONTHS)]))
+    features_uri = load.properties.ProcessingOutputConfig.Outputs["features"].S3Output.S3Uri
 
     # Split by time
     prepare = ProcessingStep(name="Prepare", step_args=processor.run(
-        code=str(MODEL_DIR / "src" / "prepare_data.py"),
+        code=str(MODEL_DIR / "src" / "training" / "prepare_data.py"),
         inputs=[s3_input("features", features_uri, "features")],
         outputs=[s3_output("splits", run_folder("splits"))],
         arguments=["--input", f"{PROCESSING}/features/features.parquet",
@@ -143,7 +147,7 @@ def build_pipeline() -> Pipeline:
     # Train
     trainer = ModelTrainer(
         training_image=image,
-        source_code=SourceCode(source_dir=str(MODEL_DIR / "src"), entry_script="train.py"),
+        source_code=SourceCode(source_dir=str(MODEL_DIR / "src" / "training"), entry_script="train.py"),
         compute=Compute(instance_type=INSTANCE_TYPE, instance_count=INSTANCE_COUNT),
         output_data_config=OutputDataConfig(s3_output_path=run_folder("model")),
         hyperparameters={"train": f"{TRAINING_DATA}/train",
@@ -166,7 +170,7 @@ def build_pipeline() -> Pipeline:
                                    path="evaluation.json")
     evaluate = ProcessingStep(name="Evaluate", property_files=[evaluation_file],
                               step_args=processor.run(
-        code=str(MODEL_DIR / "src" / "evaluate.py"),
+        code=str(MODEL_DIR / "src" / "training" / "evaluate.py"),
         inputs=[s3_input("model", model_uri, "model"),
                 s3_input("test", split_file("test"), "test")],
         outputs=[s3_output("evaluation", run_folder("evaluation"))],
@@ -198,31 +202,13 @@ def build_pipeline() -> Pipeline:
                           if_steps=[register], else_steps=[fail])
 
     return Pipeline(name=PIPELINE_NAME,
-                    steps=[features, prepare, train, evaluate, check],
+                    steps=[load, prepare, train, evaluate, check],
                     sagemaker_session=session)
 
 
 def main():
-    pipeline = build_pipeline()
-
-    pipeline.upsert(role_arn=ROLE_ARN)
+    build_pipeline().upsert(role_arn=ROLE_ARN)
     print(f"Deployed pipeline {PIPELINE_NAME}")
-
-    execution = pipeline.start()
-    print(f"Started run {execution.arn}")
-
-    try:
-        execution.wait(delay=WAIT_SECONDS, max_attempts=WAIT_MAX_CHECKS)
-    except Exception as error:
-        print(f"Run did not succeed: {error}")
-
-    for step in reversed(execution.list_steps()):
-        print(f"  {step['StepName']:<14}{step['StepStatus']:<12}{step.get('FailureReason', '')}")
-
-    status = execution.describe()["PipelineExecutionStatus"]
-    print(f"Run finished: {status}")
-    if status != "Succeeded":
-        sys.exit(1)
 
 
 if __name__ == "__main__":

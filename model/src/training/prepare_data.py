@@ -1,12 +1,14 @@
 """Split the features into train, validation and test sets by time.
 
-Oldest 70% -> train, next 20% -> validation, newest 10% -> test.
+The oldest --train-share of transactions -> train, the next --val-share ->
+validation, and the newest rest -> test (the pipeline uses 0.7 and 0.2,
+so 70% / 20% / 10%).
 
 The split is by time, not random, so the model is always tested on
 transactions that happened after the ones it learned from, like in real life.
 
 Run from the model/ folder:
-    uv run python src/prepare_data.py --input ../dataset/features.parquet \
+    uv run python src/training/prepare_data.py --input ../dataset/features.parquet \
         --output-dir ../dataset/splits --train-share 0.7 --val-share 0.2
 """
 

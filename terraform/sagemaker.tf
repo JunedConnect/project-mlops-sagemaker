@@ -34,7 +34,7 @@ resource "aws_sagemaker_domain" "this" {
   subnet_ids  = [module.vpc.private_subnet_1_id, module.vpc.private_subnet_2_id]
 
   default_user_settings {
-    execution_role    = aws_iam_role.this.arn
+    execution_role    = aws_iam_role.sagemaker.arn
     studio_web_portal = "ENABLED"
 
     studio_web_portal_settings {}
@@ -46,13 +46,18 @@ resource "aws_sagemaker_user_profile" "this" {
   user_profile_name = var.studio_user_profile_name
 }
 
-resource "aws_iam_role" "this" {
+resource "aws_iam_role" "sagemaker" {
   name               = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-sagemaker-role"
   path               = "/"
-  assume_role_policy = data.aws_iam_policy_document.this.json
+  assume_role_policy = data.aws_iam_policy_document.assume_role_sagemaker.json
 }
 
-data "aws_iam_policy_document" "this" {
+moved {
+  from = aws_iam_role.this
+  to   = aws_iam_role.sagemaker
+}
+
+data "aws_iam_policy_document" "assume_role_sagemaker" {
   statement {
     actions = ["sts:AssumeRole"]
 
@@ -64,7 +69,7 @@ data "aws_iam_policy_document" "this" {
 }
 
 resource "aws_iam_role_policy_attachment" "sagemaker_full_access" {
-  role       = aws_iam_role.this.name
+  role       = aws_iam_role.sagemaker.name
   policy_arn = "arn:aws:iam::aws:policy/AmazonSageMakerFullAccess"
 }
 
@@ -81,13 +86,13 @@ data "aws_iam_policy_document" "s3_access" {
 }
 
 resource "aws_iam_role_policy" "s3_access" {
-  name   = "s3-access"
-  role   = aws_iam_role.this.id
+  name   = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-s3-access"
+  role   = aws_iam_role.sagemaker.id
   policy = data.aws_iam_policy_document.s3_access.json
 }
 
 resource "aws_iam_role_policy_attachment" "feature_store_access" {
-  role       = aws_iam_role.this.name
+  role       = aws_iam_role.sagemaker.name
   policy_arn = "arn:aws:iam::aws:policy/AmazonSageMakerFeatureStoreAccess"
 }
 
@@ -98,7 +103,7 @@ resource "aws_sagemaker_model_package_group" "this" {
 resource "aws_sagemaker_pipeline" "this" {
   pipeline_name         = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}"
   pipeline_display_name = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}"
-  role_arn              = aws_iam_role.this.arn
+  role_arn              = aws_iam_role.sagemaker.arn
 
   pipeline_definition = jsonencode({
     Version = "2020-12-01"
@@ -118,7 +123,7 @@ resource "aws_sagemaker_feature_group" "transactions" {
   feature_group_name             = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-transactions"
   record_identifier_feature_name = "trans_num"
   event_time_feature_name        = "event_time"
-  role_arn                       = aws_iam_role.this.arn
+  role_arn                       = aws_iam_role.sagemaker.arn
 
   feature_definition {
     feature_name = "trans_num"
@@ -165,7 +170,7 @@ resource "aws_sagemaker_feature_group" "cards" {
   feature_group_name             = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-cards"
   record_identifier_feature_name = "cc_num"
   event_time_feature_name        = "event_time"
-  role_arn                       = aws_iam_role.this.arn
+  role_arn                       = aws_iam_role.sagemaker.arn
 
   feature_definition {
     feature_name = "cc_num"
@@ -176,7 +181,7 @@ resource "aws_sagemaker_feature_group" "cards" {
     feature_name = "event_time"
     feature_type = "String"
   }
- 
+
   dynamic "feature_definition" {
     for_each = local.card_features
 
