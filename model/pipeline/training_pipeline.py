@@ -67,7 +67,7 @@ INSTANCE_COUNT = 1
 JOB_PREFIX = "fraud"
 
 # Data and training
-HISTORY_MONTHS = 24
+HISTORY_MONTHS = 3
 TRAIN_SHARE = 0.7
 VAL_SHARE = 0.2
 HYPERPARAMETERS = {
@@ -195,8 +195,10 @@ def build_pipeline() -> Pipeline:
     # Otherwise fail
     pr_auc = JsonGet(step_name=evaluate.name, property_file=evaluation_file,
                      json_path="binary_classification_metrics.pr_auc.value")
+    # The score goes into the message, so the run's failure reason shows it.
     fail = FailStep(name="PrAucTooLow",
-                    error_message=f"Test PR-AUC is below {MIN_PR_AUC}")
+                    error_message=Join(on="", values=["Test PR-AUC ", pr_auc,
+                                                      f" is below {MIN_PR_AUC}; model not registered"]))
 
     check = ConditionStep(name="CheckPrAuc",
                           conditions=[ConditionGreaterThanOrEqualTo(left=pr_auc, right=MIN_PR_AUC)],

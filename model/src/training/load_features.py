@@ -20,7 +20,7 @@ into the job, and this script:
 Run from the model/ folder, on a local copy of the offline store (e.g. made
 with `aws s3 sync <offline store S3 folder> ../dataset/offline-store`):
     uv run python src/training/load_features.py --input ../dataset/offline-store \
-        --output ../dataset/features.parquet --history-months 24
+        --output ../dataset/features.parquet --history-months 3
 """
 
 import argparse
@@ -60,7 +60,9 @@ def main():
     newest = df["event_time"].max()
     oldest_kept = newest - pd.DateOffset(months=args.history_months)
     df = df[df["event_time"] > oldest_kept]
-    print(f"Kept {len(df):,} transactions from {oldest_kept:%Y-%m-%d} to {newest:%Y-%m-%d}")
+    # The dates actually kept: the cut-off is only the limit, the data may start later.
+    print(f"Kept {len(df):,} transactions from {df['event_time'].min():%Y-%m-%d} to "
+          f"{newest:%Y-%m-%d} (last {args.history_months} months allowed back to {oldest_kept:%Y-%m-%d})")
 
     df = df.sort_values(["event_time", "trans_num"]).reset_index(drop=True)
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
