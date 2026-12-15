@@ -200,14 +200,18 @@ def main():
         print("Nothing new to write")
         return
 
-    # History rows only help the card windows; they are dropped again before writing.
     new = add_transaction_features(new)
-    parts = [new.assign(is_history=False)]
+
+    # Card features: calculated over the earlier transactions plus the new ones.
+    both = new[HISTORY_COLUMNS]
     if not history.empty:
-        parts.insert(0, history.assign(is_history=True))
-    both = pd.concat(parts, ignore_index=True)
+        both = pd.concat([history, both], ignore_index=True)
     both = add_card_features(both)
-    transactions = both.loc[~both["is_history"], TRANSACTION_COLUMNS].sort_values("event_time")
+
+    # Add the card features to the new transactions only.
+    card_columns = [c for c in both.columns if c not in HISTORY_COLUMNS]
+    transactions = (new.merge(both[["trans_num", *card_columns]], on="trans_num")
+                       [TRANSACTION_COLUMNS].sort_values("event_time"))
     cards = card_state(both, new)
     print(f"Calculated features in {time.time() - start:.0f}s")
 
