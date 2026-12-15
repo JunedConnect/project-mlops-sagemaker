@@ -85,14 +85,14 @@ resource "aws_subnet" "privatesubnet2" {
 }
 
 
-resource "aws_nat_gateway" "ng" {
-  subnet_id     = aws_subnet.publicsubnet1.id
-  allocation_id = aws_eip.eip.id
-}
+# resource "aws_nat_gateway" "ng" {
+#   subnet_id     = aws_subnet.publicsubnet1.id
+#   allocation_id = aws_eip.eip.id
+# }
 
 
-resource "aws_eip" "eip" {
-}
+# resource "aws_eip" "eip" {
+# }
 
 
 resource "aws_internet_gateway" "ig" {
@@ -123,10 +123,11 @@ resource "aws_route_table_association" "public-rta2" {
 
 resource "aws_route_table" "private-rt" {
   vpc_id = aws_vpc.this.id
-  route {
-    cidr_block     = var.route_cidr_block
-    nat_gateway_id = aws_nat_gateway.ng.id
-  }
+  route  = []
+  # route {
+  #   cidr_block     = var.route_cidr_block
+  #   nat_gateway_id = aws_nat_gateway.ng.id
+  # }
 }
 
 
