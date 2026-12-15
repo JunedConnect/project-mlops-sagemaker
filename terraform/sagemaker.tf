@@ -52,11 +52,6 @@ resource "aws_iam_role" "sagemaker" {
   assume_role_policy = data.aws_iam_policy_document.assume_role_sagemaker.json
 }
 
-moved {
-  from = aws_iam_role.this
-  to   = aws_iam_role.sagemaker
-}
-
 data "aws_iam_policy_document" "assume_role_sagemaker" {
   statement {
     actions = ["sts:AssumeRole"]
