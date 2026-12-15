@@ -64,7 +64,7 @@ JOB_PREFIX = "fraud-data"
 
 # Ingest
 SAMPLE_CARDS = 5
-INGEST_WORKERS = 32
+INGEST_WORKERS = 128
 
 MODEL_DIR = Path(__file__).resolve().parents[1]
 
