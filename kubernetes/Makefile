@@ -1,0 +1,86 @@
+CLUSTER = mlops-sagemaker
+KSERVE_VERSION = v0.22.0-rc1
+SKLEARN_IMAGE = sklearnserver-1-9
+UI_IMAGE = inference-ui
+TRANSFORMER_IMAGE = fraud-transformer
+IMAGE_TAG = local
+MODEL_GROUP = mlops-sagemaker-dev
+MODEL_VERSION = 3
+
+-include .env
+export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION
+export AWS_SHARED_CREDENTIALS_FILE = /dev/null
+export AWS_CONFIG_FILE = /dev/null
+unexport AWS_PROFILE AWS_SESSION_TOKEN
+
+.PHONY: all create-cluster install-dependencies install-kserve build-images aws-secret deploy-model deploy-ui delete-cluster
+
+all: create-cluster install-dependencies install-kserve build-images aws-secret deploy-model deploy-ui
+
+create-cluster:
+	kind create cluster --config kind-config.yaml
+
+# Cert-manager, Istio and Knative Serving
+# https://kserve.github.io/website/docs/install/dependencies#knative-mode-dependencies
+install-dependencies:
+	curl -fsSL https://github.com/kserve/kserve/releases/download/$(KSERVE_VERSION)/kserve-knative-mode-dependency-install.sh | bash
+
+# https://kserve.github.io/website/docs/install/kserve-install
+# The sklearn server uses our own image (sklearn-server/Dockerfile), built in "make build-images"
+install-kserve:
+	helm install kserve-crd oci://ghcr.io/kserve/charts/kserve-crd \
+		--version $(KSERVE_VERSION) \
+		--namespace kserve \
+		--create-namespace
+	helm install kserve-resources oci://ghcr.io/kserve/charts/kserve-resources \
+		--version $(KSERVE_VERSION) \
+		--namespace kserve \
+		--set kserve.controller.deploymentMode=Knative \
+		--wait
+	helm install kserve-runtime-configs oci://ghcr.io/kserve/charts/kserve-runtime-configs \
+		--version $(KSERVE_VERSION) \
+		--namespace kserve \
+		--set kserve.servingruntime.enabled=true \
+		--set kserve.servingruntime.sklearnserver.image=$(SKLEARN_IMAGE) \
+		--set kserve.servingruntime.sklearnserver.tag=$(IMAGE_TAG) \
+		--wait
+
+build-images:
+	docker build -t $(SKLEARN_IMAGE):$(IMAGE_TAG) sklearn-server/
+	docker build -t $(TRANSFORMER_IMAGE):$(IMAGE_TAG) -f transformer/Dockerfile ..
+	docker build -t $(UI_IMAGE):$(IMAGE_TAG) inference-ui/
+	kind load docker-image $(SKLEARN_IMAGE):$(IMAGE_TAG) --name $(CLUSTER)
+	kind load docker-image $(TRANSFORMER_IMAGE):$(IMAGE_TAG) --name $(CLUSTER)
+	kind load docker-image $(UI_IMAGE):$(IMAGE_TAG) --name $(CLUSTER)
+
+aws-secret: .env
+	kubectl get namespace model || kubectl create namespace model
+	kubectl delete secret aws-credentials -n model --ignore-not-found
+	kubectl create secret generic aws-credentials -n model --from-env-file=.env
+
+deploy-model: .env
+	ARN=$$(aws sagemaker list-model-packages --model-package-group-name $(MODEL_GROUP) \
+		--query "ModelPackageSummaryList[?ModelPackageVersion==\`$(MODEL_VERSION)\`].ModelPackageArn" --output text) && \
+	export MODEL_URI=$$(aws sagemaker describe-model-package --model-package-name $$ARN \
+		--query "InferenceSpecification.Containers[0].ModelDataUrl" --output text) && \
+	envsubst '$$MODEL_URI' < model.yml | kubectl apply -f -
+	kubectl wait --for=condition=Ready inferenceservice/fraud-model -n model --timeout=300s
+
+# Open http://localhost:8080 afterwards
+deploy-ui:
+	kubectl apply -f inference-ui.yml
+	kubectl rollout status deployment/inference-ui -n inference-ui --timeout=120s
+
+delete-cluster:
+	kind delete cluster --name $(CLUSTER)
+
+# ALTERNATIVE TO THE INFERENCE UI: call the model directly through the Istio ingress gateway.
+# Not needed if you use the inference UI. Run in your terminal (not part of this makefile):
+# https://kserve.github.io/website/docs/install/kserve-install
+#
+#   INGRESS_GATEWAY_SERVICE=$(kubectl get svc --namespace istio-system --selector="app=istio-ingressgateway" --output jsonpath='{.items[0].metadata.name}')
+#   kubectl port-forward --namespace istio-system svc/${INGRESS_GATEWAY_SERVICE} 8081:80
+#
+# Then send requests with curl, e.g.:
+#   curl -H "Host: fraud-model.model.example.com" -H "Content-Type: application/json" \
+#     http://localhost:8081/v1/models/fraud-model:predict -d '{"instances": [{"category": ["grocery_pos"], ...}]}'

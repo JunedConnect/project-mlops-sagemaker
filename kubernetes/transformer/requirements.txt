@@ -1,0 +1,4 @@
+kserve==0.22.0rc1
+boto3==1.43.92
+pandas==2.3.3
+numpy==2.4.6

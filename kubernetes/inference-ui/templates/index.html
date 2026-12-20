@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fraud check</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f4f5f7; color: #1f2328; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    main { max-width: 1280px; margin: 0 auto; padding: 20px 24px; }
+
+    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
+    h1 { font-size: 1.4rem; margin: 0; }
+    .subtitle { color: #656d76; margin: 2px 0 0; }
+    .switch { display: inline-flex; background: #e6e8eb; border-radius: 10px; padding: 4px; }
+    .switch button { border: 0; background: none; padding: 7px 16px; border-radius: 7px; font: inherit; color: #656d76; cursor: pointer; }
+    .switch button.active { background: white; color: #1f2328; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+
+    .layout { display: grid; grid-template-columns: 1fr 320px; gap: 16px; align-items: start; }
+    .inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .wide { grid-column: 1 / -1; }
+    @media (max-width: 960px) { .layout, .inputs { grid-template-columns: 1fr; } }
+
+    .card { background: white; border-radius: 12px; padding: 16px 18px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    .card h2 { font-size: .95rem; margin: 0 0 2px; }
+    .card .note { color: #656d76; font-size: .82rem; margin: 0 0 10px; }
+    .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+    .wide .fields { grid-template-columns: repeat(3, 1fr); }
+    @media (max-width: 600px) { .fields, .wide .fields { grid-template-columns: 1fr; } }
+
+    label { display: block; font-weight: 500; font-size: .84rem; margin-bottom: 3px; }
+    input, select { width: 100%; padding: 7px 9px; border: 1px solid #d0d7de; border-radius: 7px; font: inherit; background: white; }
+    input:focus, select:focus { outline: 2px solid #2d5be3; border-color: transparent; }
+    .hint { color: #656d76; font-size: .78rem; margin-top: 3px; min-height: 1em; }
+
+    aside { position: sticky; top: 20px; display: grid; gap: 16px; }
+    .check { width: 100%; border: 0; border-radius: 8px; padding: 12px; font: inherit; font-size: 1rem; font-weight: 600; color: white; background: #2d5be3; cursor: pointer; }
+    .check:disabled { background: #8aa2ec; cursor: wait; }
+    .result { border-radius: 10px; padding: 14px 16px; margin-top: 12px; font-size: 1.15rem; font-weight: 600; text-align: center; background: #f4f5f7; color: #8c959f; }
+    .result.fraud { background: #fde2e2; color: #a11; }
+    .result.ok { background: #e1f5e4; color: #186b2c; }
+    .result.error { background: #fff4d6; color: #7a5a00; font-weight: normal; font-size: .88rem; text-align: left; }
+    .result .verdict { font-size: 1.3rem; }
+    .result .explain { font-size: .85rem; font-weight: normal; color: #1f2328; margin-top: 6px; text-align: left; }
+    .scale { position: relative; height: 8px; border-radius: 4px; background: #e6e8eb; margin: 14px 0 4px; }
+    .scale .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
+    .fraud .scale .fill { background: #d1242f; }
+    .ok .scale .fill { background: #1a7f37; }
+    .scale .cutoff { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #1f2328; }
+    .scale-labels { display: flex; justify-content: space-between; font-size: .72rem; font-weight: normal; color: #656d76; }
+
+    .worked-out dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0; }
+    .worked-out dt { color: #57606a; }
+    .worked-out dt code { display: block; color: #8c959f; font-size: .74rem; }
+    .worked-out dd { margin: 0; font-weight: 600; text-align: right; align-self: center; font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Fraud check</h1>
+      <p class="subtitle">Send a card transaction to the fraud model.</p>
+    </div>
+    <div class="switch">
+      <button type="button" data-mode="full" class="active">All features</button>
+      <button type="button" data-mode="lookup">Look up card</button>
+    </div>
+  </header>
+
+  <form id="form" class="layout">
+    <div class="inputs">
+      <section class="card">
+        <h2>Transaction</h2>
+        <p class="note">What the card was used for.</p>
+        <div class="fields">
+          <div>
+            <label for="category">Category</label>
+            <select id="category" name="category">
+              {% for c in categories %}
+                <option {% if c == "shopping_net" %}selected{% endif %}>{{ c }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label for="amt">Amount (£)</label>
+            <input id="amt" name="amt" type="number" step="0.01" min="0" value="950.00" required>
+          </div>
+          <div class="span">
+            <label for="trans_time">Date and time</label>
+            <input id="trans_time" name="trans_time" type="datetime-local" value="2020-06-20T02:14" required>
+            <div class="hint" id="time-hint"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" data-for="full">
+        <h2>Card holder</h2>
+        <p class="note">Who owns the card.</p>
+        <div class="fields">
+          <div>
+            <label for="age">Age</label>
+            <input id="age" name="age" type="number" min="0" value="30" required>
+          </div>
+          <div>
+            <label for="city_pop">Population of their city</label>
+            <input id="city_pop" name="city_pop" type="number" min="0" value="1200" required>
+          </div>
+          <div>
+            <label for="distance_km">Home to merchant (km)</label>
+            <input id="distance_km" name="distance_km" type="number" step="0.1" min="0" value="85" required>
+          </div>
+        </div>
+      </section>
+
+      <section class="card wide" data-for="full">
+        <h2>Card history</h2>
+        <p class="note">Recent activity on this card. In "Look up card" mode these come from the Feature Store.</p>
+        <div class="fields">
+          <div>
+            <label for="card_txn_count_1h">Transactions, last hour</label>
+            <input id="card_txn_count_1h" name="card_txn_count_1h" type="number" min="0" value="4" required>
+          </div>
+          <div>
+            <label for="card_txn_count_24h">Transactions, last 24 hours</label>
+            <input id="card_txn_count_24h" name="card_txn_count_24h" type="number" min="0" value="9" required>
+          </div>
+          <div>
+            <label for="card_amt_sum_24h">Spent, last 24 hours (£)</label>
+            <input id="card_amt_sum_24h" name="card_amt_sum_24h" type="number" step="0.01" min="0" value="2400.00" required>
+          </div>
+          <div>
+            <label for="card_amt_mean_30d">Average transaction, 30 days (£)</label>
+            <input id="card_amt_mean_30d" name="card_amt_mean_30d" type="number" step="0.01" min="0.01" value="75.00" required>
+          </div>
+          <div>
+            <label for="mins_since_last_txn">Minutes since last transaction</label>
+            <input id="mins_since_last_txn" name="mins_since_last_txn" type="number" step="any" min="0" value="2" required>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" data-for="lookup" hidden>
+        <h2>Card and merchant</h2>
+        <p class="note">The card's holder details and history are looked up in the online Feature Store by the transformer.</p>
+        <div class="fields">
+          <div>
+            <label for="cc_num">Card number</label>
+            <input id="cc_num" name="cc_num" type="number" value="60416207185" required>
+          </div>
+          <div></div>
+          <div>
+            <label for="merch_lat">Merchant latitude</label>
+            <input id="merch_lat" name="merch_lat" type="number" step="any" value="40.7" required>
+          </div>
+          <div>
+            <label for="merch_long">Merchant longitude</label>
+            <input id="merch_long" name="merch_long" type="number" step="any" value="-74.0" required>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <aside>
+      <section class="card">
+        <button class="check" type="submit">Check</button>
+        <div class="result" id="result">The answer appears here</div>
+      </section>
+
+      <section class="card worked-out" data-for="full">
+        <h2>Worked out for the model</h2>
+        <p class="note">Calculated from what you entered, the same way as the training data.</p>
+        <dl>
+          <dt>Hour <code>hour</code></dt>                                     <dd id="calc_hour"></dd>
+          <dt>Day of week <code>day_of_week</code></dt>                       <dd id="calc_day"></dd>
+          <dt>Amount ÷ 30 day average <code>amt_vs_card_mean_30d</code></dt>  <dd id="calc_ratio"></dd>
+          <dt>Seconds since last <code>secs_since_last_txn</code></dt>        <dd id="calc_secs"></dd>
+        </dl>
+      </section>
+    </aside>
+  </form>
+</main>
+
+<script>
+  const form = document.getElementById("form");
+  const result = document.getElementById("result");
+  let mode = "full";
+
+  // The transformer's answer: {fraud, probability, threshold}.
+  // Shown as a verdict, a sentence explaining it, and a bar with the score against the cut-off.
+  function showScore(r) {
+    const pct = x => (x * 100).toFixed(1) + "%";
+    const score = pct(r.probability);
+    const cutoff = pct(r.threshold);
+    const explain = r.fraud
+      ? `Fraud score ${score}. Anything scoring ${cutoff} or more is flagged as fraud, so this one is flagged.`
+      : `Fraud score ${score}. Only transactions scoring ${cutoff} or more are flagged, so this one is not.`;
+    result.className = "result " + (r.fraud ? "fraud" : "ok");
+    result.innerHTML = `
+      <div class="verdict">${r.fraud ? "Fraud" : "Not fraud"}</div>
+      <div class="explain">${explain}</div>
+      <div class="scale" title="Fraud score ${score}, cut-off ${cutoff}">
+        <div class="fill" style="width: ${r.probability * 100}%"></div>
+        <div class="cutoff" style="left: ${r.threshold * 100}%"></div>
+      </div>
+      <div class="scale-labels"><span>0%</span><span>cut-off ${cutoff}</span><span>100%</span></div>
+      <div class="explain">The fraud score is how strongly the model thinks this looks like fraud. The cut-off was chosen when the model was trained.</div>`;
+  }
+
+  function showResult(kind, text) {
+    result.className = "result " + kind;
+    result.textContent = text;
+  }
+
+  // Switch between the two modes. Hidden fields are disabled so they are not checked or sent.
+  document.querySelectorAll(".switch button").forEach(button => {
+    button.addEventListener("click", () => {
+      mode = button.dataset.mode;
+      document.querySelectorAll(".switch button").forEach(b => b.classList.toggle("active", b === button));
+      document.querySelectorAll("[data-for]").forEach(box => {
+        box.hidden = box.dataset.for !== mode;
+        box.querySelectorAll("input, select").forEach(el => el.disabled = box.hidden);
+      });
+      showResult("", "The answer appears here");
+    });
+  });
+  document.querySelector(".switch button.active").click();
+
+  // Live hints and the "Worked out for the model" values. app.py does the same sums when sending.
+  // Day of week uses Monday = 0, as in features.py (JavaScript's getDay() uses Sunday = 0).
+  const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const show = (id, value) => document.getElementById(id).textContent = value;
+  function updateHints() {
+    const t = new Date(form.trans_time.value);
+    const valid = !isNaN(t);
+    show("time-hint", valid ? `${days[t.getDay()]}, ${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}` : "");
+    show("calc_hour", valid ? t.getHours() : "–");
+    show("calc_day", valid ? `${(t.getDay() + 6) % 7} (${days[t.getDay()].slice(0, 3)})` : "–");
+    const ratio = form.amt.value / form.card_amt_mean_30d.value;
+    show("calc_ratio", isFinite(ratio) ? ratio.toFixed(2) : "–");
+    show("calc_secs", form.mins_since_last_txn.value === "" ? "–" : form.mins_since_last_txn.value * 60);
+  }
+  form.addEventListener("input", updateHints);
+  updateHints();
+
+  // Send the form without reloading the page, and show the answer next to the button.
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const button = form.querySelector(".check");
+    button.disabled = true;
+    button.textContent = "Checking…";
+    const data = { mode, ...Object.fromEntries(new FormData(form)) };
+    try {
+      const response = await fetch("predict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      const body = await response.json();
+      if (body.error) {
+        showResult("error", "Error: " + body.error);
+      } else if (typeof body.result === "object") {
+        // From the transformer: {fraud, probability, threshold}.
+        showScore(body.result);
+      } else {
+        showResult(body.result === 1 ? "fraud" : "ok", body.result === 1 ? "Fraud" : "Not fraud");
+      }
+    } catch (e) {
+      showResult("error", "Error: " + e);
+    }
+    button.disabled = false;
+    button.textContent = "Check";
+  });
+</script>
+</body>
+</html>

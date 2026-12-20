@@ -2,9 +2,10 @@
 
 ingest.py (the Ingest step of the data pipeline) imports these functions to
 calculate the features it writes to the feature store. The KServe transformer
-(not built yet) is meant to reuse add_transaction_features for live payments,
-so those features are worked out the same way in training and serving. It
-will get the card features from the online store instead.
+(kubernetes/transformer/transformer.py) reuses FEATURES and
+add_transaction_features for live payments, so those features are worked out
+the same way in training and serving. It gets the card features from the
+online store instead.
 
 The golden rule: a transaction's features may only use transactions that
 happened BEFORE it. Otherwise the model learns from the future and its test
