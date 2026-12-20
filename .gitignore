@@ -19,3 +19,4 @@ __pycache__/
 *.tfstate.*
 *.tfvars.json
 .terraform.lock.hcl
+terraform/lambda/*.zip
