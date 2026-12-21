@@ -1,10 +1,10 @@
-name: sagemaker-pipeline
+name: run-training-pipeline
 
 on:
   workflow_dispatch:
 
 jobs:
-  sagemaker-pipeline:
+  run-training-pipeline:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     permissions:
