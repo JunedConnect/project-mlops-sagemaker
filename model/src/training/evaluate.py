@@ -71,7 +71,7 @@ def score(model, metadata: dict, test: pd.DataFrame):
 
 
 def current_models(region: str, model_group: str, stages: list[str]) -> dict:
-    """The model version in each stage, from the Model Registry. Empty stages are left out."""
+    """The Active model version in each stage, from the Model Registry. Empty stages are left out."""
     sm = boto3.client("sagemaker", region_name=region)
     found = {}
     for stage in stages:
@@ -80,6 +80,7 @@ def current_models(region: str, model_group: str, stages: list[str]) -> dict:
             SearchExpression={"Filters": [
                 {"Name": "ModelPackageGroupName", "Operator": "Equals", "Value": model_group},
                 {"Name": "ModelLifeCycle.Stage", "Operator": "Equals", "Value": stage},
+                {"Name": "ModelLifeCycle.StageStatus", "Operator": "Equals", "Value": "Active"},
             ]},
             SortBy="CreationTime", SortOrder="Descending",
         )["Results"]

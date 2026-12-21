@@ -47,9 +47,9 @@ jobs:
           MODEL=$(aws sagemaker list-pipeline-execution-steps --pipeline-execution-arn "$ARN" \
             --query 'PipelineExecutionSteps[?Metadata.RegisterModel] | [0].Metadata.RegisterModel.Arn' --output text)
           if [ "$MODEL" != None ]; then
-            IFS=$'\t' read -r VERSION STAGE SCORES < <(aws sagemaker describe-model-package --model-package-name "$MODEL" \
-              --query '[ModelPackageVersion, ModelLifeCycle.Stage, ModelLifeCycle.StageDescription]' --output text)
-            RESULT="Version $VERSION registered as $STAGE. $SCORES"
+            IFS=$'\t' read -r VERSION STAGE STATUS SCORES < <(aws sagemaker describe-model-package --model-package-name "$MODEL" \
+              --query '[ModelPackageVersion, ModelLifeCycle.Stage, ModelLifeCycle.StageStatus, ModelLifeCycle.StageDescription]' --output text)
+            RESULT="Version $VERSION registered as $STAGE, $STATUS. $SCORES"
           else
             RESULT=$(aws sagemaker list-pipeline-execution-steps --pipeline-execution-arn "$ARN" \
               --query 'PipelineExecutionSteps[?FailureReason] | [0].FailureReason' --output text)

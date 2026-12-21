@@ -58,11 +58,11 @@ aws-secret: .env
 	kubectl delete secret aws-credentials -n model --ignore-not-found
 	kubectl create secret generic aws-credentials -n model --from-env-file=.env
 
-# Deploys the model version in MODEL_STAGE. Its S3 path goes into storageUri,
+# Deploys the Active model version in MODEL_STAGE. Its S3 path goes into storageUri,
 # and its threshold comes from its evaluation.json.
 deploy-model: .env
 	ARN=$$(aws sagemaker search --resource ModelPackage --sort-by CreationTime --sort-order Descending \
-		--search-expression '{"Filters": [{"Name": "ModelPackageGroupName", "Operator": "Equals", "Value": "$(MODEL_GROUP)"}, {"Name": "ModelLifeCycle.Stage", "Operator": "Equals", "Value": "$(MODEL_STAGE)"}]}' \
+		--search-expression '{"Filters": [{"Name": "ModelPackageGroupName", "Operator": "Equals", "Value": "$(MODEL_GROUP)"}, {"Name": "ModelLifeCycle.Stage", "Operator": "Equals", "Value": "$(MODEL_STAGE)"}, {"Name": "ModelLifeCycle.StageStatus", "Operator": "Equals", "Value": "Active"}]}' \
 		--query "Results[0].ModelPackage.ModelPackageArn" --output text) && \
 	if [ "$$ARN" = None ]; then echo "No model in $(MODEL_STAGE)"; exit 1; fi && \
 	echo "Deploying $$ARN" && \

@@ -9,9 +9,9 @@ Steps (each one runs a script on the AWS scikit-learn image):
     CheckPrAuc              pr_auc >= MIN_PR_AUC ?
         no  -> Fail                 the run stops and says why
         yes -> CheckBeatsCurrent    better than the Production and Development models?
-            yes -> RegisterDevelopment   new version in the Development stage
-                   ArchivePrevious       old Development version -> Archived-NonProd
-            no  -> RegisterArchived      new version in Archived-NonProd, so it can still be tried
+            yes -> RegisterDevelopment   new version: Development, Active
+                   ArchivePrevious       old Development version: Active -> Archived
+            no  -> RegisterRejected      new version: Development, Rejected (kept, so it can still be tried)
 
 Terraform creates the pipeline with a placeholder and ignores its definition.
 This script only DEPLOYS it: it sends the scripts and the definition to AWS
@@ -84,13 +84,11 @@ HYPERPARAMETERS = {
 
 # Registration
 MIN_PR_AUC = 0.8
-APPROVAL_STATUS = "PendingManualApproval"
 CONTENT_TYPES = ["application/json"]
 COMPARE_STAGES = ["Production", "Development"]
 NEW_MODEL_STAGE = "Development"
-LOSING_MODEL_STAGE = "Archived-NonProd"
 ACTIVE_STATUS = "Active"
-ARCHIVED_STATUS = "Archived"
+REJECTED_STATUS = "Rejected"
 
 MODEL_DIR = Path(__file__).resolve().parents[1]
 
@@ -199,7 +197,6 @@ def build_pipeline() -> Pipeline:
                              role_arn=ROLE_ARN, sagemaker_session=session)
         return ModelStep(name=name, step_args=model.register(
             model_package_group_name=MODEL_GROUP,
-            approval_status=APPROVAL_STATUS,
             content_types=CONTENT_TYPES, response_types=CONTENT_TYPES,
             model_metrics=ModelMetrics(model_statistics=MetricsSource(
                 s3_uri=Join(on="/", values=[evaluation_uri, "evaluation.json"]),
@@ -216,14 +213,14 @@ def build_pipeline() -> Pipeline:
                    "--model-arn", register_development.properties.ModelPackageArn,
                    "--stage", NEW_MODEL_STAGE]))
 
-    # Not better: kept in the registry, archived
-    register_archived = register("RegisterArchived", LOSING_MODEL_STAGE, ARCHIVED_STATUS)
+    # Not better: kept in the registry as Rejected
+    register_rejected = register("RegisterRejected", NEW_MODEL_STAGE, REJECTED_STATUS)
 
     beats_current = JsonGet(step_name=evaluate.name, property_file=evaluation_file, json_path="beats_current")
     check_current = ConditionStep(name="CheckBeatsCurrent",
                                   conditions=[ConditionEquals(left=beats_current, right=True)],
                                   if_steps=[register_development, archive_previous],
-                                  else_steps=[register_archived])
+                                  else_steps=[register_rejected])
 
     # Below the minimum: fail
     pr_auc = JsonGet(step_name=evaluate.name, property_file=evaluation_file,
