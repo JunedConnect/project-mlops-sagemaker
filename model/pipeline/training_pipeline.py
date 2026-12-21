@@ -5,15 +5,18 @@ Steps (each one runs a script on the AWS scikit-learn image):
     Load      (Processing)  offline feature store -> features.parquet
     Prepare   (Processing)  features.parquet   -> train / validation / test
     Train     (Training)    train + validation -> model.tar.gz
-    Evaluate  (Processing)  model + test       -> evaluation.json
+    Evaluate  (Processing)  new model + models in use, same test -> evaluation.json
     CheckPrAuc              pr_auc >= MIN_PR_AUC ?
-        yes -> Register     new model version in the registry
-        no  -> Fail         the run stops and says why
+        no  -> Fail                 the run stops and says why
+        yes -> CheckBeatsCurrent    better than the Production and Development models?
+            yes -> RegisterDevelopment   new version in the Development stage
+                   ArchivePrevious       old Development version -> Archived-NonProd
+            no  -> RegisterArchived      new version in Archived-NonProd, so it can still be tried
 
 Terraform creates the pipeline with a placeholder and ignores its definition.
 This script only DEPLOYS it: it sends the scripts and the definition to AWS
 (upsert). It does not run it. GitHub Actions deploys it whenever the code
-changes, and starts runs separately (the sagemaker-pipeline workflow), the same
+changes, and starts runs separately (the run-training-pipeline workflow), the same
 way the Lambda starts the data pipeline:
     aws sagemaker start-pipeline-execution --pipeline-name mlops-sagemaker-dev-training-pipeline
 
@@ -38,7 +41,9 @@ from sagemaker.core.shapes import (OutputDataConfig, ProcessingInput,
                                    ProcessingOutput, ProcessingS3Input,
                                    ProcessingS3Output)
 from sagemaker.core.training.configs import Compute, InputData, SourceCode
-from sagemaker.core.workflow.conditions import ConditionGreaterThanOrEqualTo
+from sagemaker.core.shapes import ModelLifeCycle
+from sagemaker.core.workflow.conditions import (ConditionEquals,
+                                                ConditionGreaterThanOrEqualTo)
 from sagemaker.core.workflow.execution_variables import ExecutionVariables
 from sagemaker.core.workflow.functions import Join, JsonGet
 from sagemaker.core.workflow.pipeline_context import PipelineSession
@@ -81,6 +86,11 @@ HYPERPARAMETERS = {
 MIN_PR_AUC = 0.8
 APPROVAL_STATUS = "PendingManualApproval"
 CONTENT_TYPES = ["application/json"]
+COMPARE_STAGES = ["Production", "Development"]
+NEW_MODEL_STAGE = "Development"
+LOSING_MODEL_STAGE = "Archived-NonProd"
+ACTIVE_STATUS = "Active"
+ARCHIVED_STATUS = "Archived"
 
 MODEL_DIR = Path(__file__).resolve().parents[1]
 
@@ -166,7 +176,7 @@ def build_pipeline() -> Pipeline:
     ]))
     model_uri = train.properties.ModelArtifacts.S3ModelArtifacts
 
-    # Evaluate on the test set
+    # Evaluate on the test set, next to the models in use
     evaluation_file = PropertyFile(name="Evaluation", output_name="evaluation",
                                    path="evaluation.json")
     evaluate = ProcessingStep(name="Evaluate", property_files=[evaluation_file],
@@ -177,22 +187,45 @@ def build_pipeline() -> Pipeline:
         outputs=[s3_output("evaluation", run_folder("evaluation"))],
         arguments=["--model-dir", f"{PROCESSING}/model",
                    "--test", f"{PROCESSING}/test/test.parquet",
-                   "--output-dir", f"{PROCESSING}/evaluation"]))
+                   "--output-dir", f"{PROCESSING}/evaluation",
+                   "--model-group", MODEL_GROUP,
+                   "--region", REGION,
+                   "--compare-stages", ",".join(COMPARE_STAGES)]))
     evaluation_uri = evaluate.properties.ProcessingOutputConfig.Outputs["evaluation"].S3Output.S3Uri
+    summary = JsonGet(step_name=evaluate.name, property_file=evaluation_file, json_path="summary")
 
-    # Register if good enough
-    model = ModelBuilder(s3_model_data_url=model_uri, image_uri=image,
-                         role_arn=ROLE_ARN, sagemaker_session=session)
-    register = ModelStep(name="Register", step_args=model.register(
-        model_package_group_name=MODEL_GROUP,
-        approval_status=APPROVAL_STATUS,
-        content_types=CONTENT_TYPES, response_types=CONTENT_TYPES,
-        model_metrics=ModelMetrics(model_statistics=MetricsSource(
-            s3_uri=Join(on="/", values=[evaluation_uri, "evaluation.json"]),
-            content_type="application/json")),
-    ))
+    def register(name: str, stage: str, status: str) -> ModelStep:
+        model = ModelBuilder(s3_model_data_url=model_uri, image_uri=image,
+                             role_arn=ROLE_ARN, sagemaker_session=session)
+        return ModelStep(name=name, step_args=model.register(
+            model_package_group_name=MODEL_GROUP,
+            approval_status=APPROVAL_STATUS,
+            content_types=CONTENT_TYPES, response_types=CONTENT_TYPES,
+            model_metrics=ModelMetrics(model_statistics=MetricsSource(
+                s3_uri=Join(on="/", values=[evaluation_uri, "evaluation.json"]),
+                content_type="application/json")),
+            model_life_cycle=ModelLifeCycle(stage=stage, stage_status=status, stage_description=summary),
+        ))
 
-    # Otherwise fail
+    # Better than the models in use: into Development, and the old Development version is archived
+    register_development = register("RegisterDevelopment", NEW_MODEL_STAGE, ACTIVE_STATUS)
+    archive_previous = ProcessingStep(name="ArchivePrevious", step_args=processor.run(
+        code=str(MODEL_DIR / "src" / "training" / "stages.py"),
+        arguments=["--region", REGION,
+                   "--model-group", MODEL_GROUP,
+                   "--model-arn", register_development.properties.ModelPackageArn,
+                   "--stage", NEW_MODEL_STAGE]))
+
+    # Not better: kept in the registry, archived
+    register_archived = register("RegisterArchived", LOSING_MODEL_STAGE, ARCHIVED_STATUS)
+
+    beats_current = JsonGet(step_name=evaluate.name, property_file=evaluation_file, json_path="beats_current")
+    check_current = ConditionStep(name="CheckBeatsCurrent",
+                                  conditions=[ConditionEquals(left=beats_current, right=True)],
+                                  if_steps=[register_development, archive_previous],
+                                  else_steps=[register_archived])
+
+    # Below the minimum: fail
     pr_auc = JsonGet(step_name=evaluate.name, property_file=evaluation_file,
                      json_path="binary_classification_metrics.pr_auc.value")
     # The score goes into the message, so the run's failure reason shows it.
@@ -202,7 +235,7 @@ def build_pipeline() -> Pipeline:
 
     check = ConditionStep(name="CheckPrAuc",
                           conditions=[ConditionGreaterThanOrEqualTo(left=pr_auc, right=MIN_PR_AUC)],
-                          if_steps=[register], else_steps=[fail])
+                          if_steps=[check_current], else_steps=[fail])
 
     return Pipeline(name=PIPELINE_NAME,
                     steps=[load, prepare, train, evaluate, check],

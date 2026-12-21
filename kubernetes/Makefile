@@ -5,7 +5,7 @@ UI_IMAGE = inference-ui
 TRANSFORMER_IMAGE = fraud-transformer
 IMAGE_TAG = local
 MODEL_GROUP = mlops-sagemaker-dev
-MODEL_VERSION = 3
+MODEL_STAGE = Development
 
 -include .env
 export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION
@@ -58,12 +58,19 @@ aws-secret: .env
 	kubectl delete secret aws-credentials -n model --ignore-not-found
 	kubectl create secret generic aws-credentials -n model --from-env-file=.env
 
+# Deploys the model version in MODEL_STAGE. Its S3 path goes into storageUri,
+# and its threshold comes from its evaluation.json.
 deploy-model: .env
-	ARN=$$(aws sagemaker list-model-packages --model-package-group-name $(MODEL_GROUP) \
-		--query "ModelPackageSummaryList[?ModelPackageVersion==\`$(MODEL_VERSION)\`].ModelPackageArn" --output text) && \
+	ARN=$$(aws sagemaker search --resource ModelPackage --sort-by CreationTime --sort-order Descending \
+		--search-expression '{"Filters": [{"Name": "ModelPackageGroupName", "Operator": "Equals", "Value": "$(MODEL_GROUP)"}, {"Name": "ModelLifeCycle.Stage", "Operator": "Equals", "Value": "$(MODEL_STAGE)"}]}' \
+		--query "Results[0].ModelPackage.ModelPackageArn" --output text) && \
+	if [ "$$ARN" = None ]; then echo "No model in $(MODEL_STAGE)"; exit 1; fi && \
+	echo "Deploying $$ARN" && \
 	export MODEL_URI=$$(aws sagemaker describe-model-package --model-package-name $$ARN \
 		--query "InferenceSpecification.Containers[0].ModelDataUrl" --output text) && \
-	envsubst '$$MODEL_URI' < model.yml | kubectl apply -f -
+	export THRESHOLD=$$(aws s3 cp $$(aws sagemaker describe-model-package --model-package-name $$ARN \
+		--query "ModelMetrics.ModelQuality.Statistics.S3Uri" --output text) - | jq -r .threshold) && \
+	envsubst '$$MODEL_URI $$THRESHOLD' < model.yml | kubectl apply -f -
 	kubectl wait --for=condition=Ready inferenceservice/fraud-model -n model --timeout=300s
 
 # Open http://localhost:8080 afterwards

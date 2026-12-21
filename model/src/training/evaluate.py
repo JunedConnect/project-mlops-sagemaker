@@ -1,17 +1,22 @@
-"""Score the trained model on the test set, once.
+"""Score the trained model on the test set, once, and compare it with the models in use.
 
 The test set has not influenced any decision so far (not training, not the
 threshold, not the hyperparameters), so this is the honest estimate of how
 the model will do on new transactions.
 
+With --model-group, the models currently in the --compare-stages (e.g. Production
+and Development) are downloaded from the Model Registry and scored on the same
+test set, so every model is marked on the same new data. The new model has to
+beat all of them to go into Development.
+
 Inputs:  model.joblib + metadata.json (from train.py), test.parquet
-Output:  evaluation.json, which the SageMaker Pipeline will read to decide
-         whether the model is good enough to register.
+Output:  evaluation.json, which the SageMaker Pipeline reads to decide whether
+         and where to register the model.
 
 Works locally and as a SageMaker Processing Job. In SageMaker the model
 arrives zipped as model.tar.gz, so it is unpacked first.
 
-Run from the model/ folder:
+Run from the model/ folder (add --model-group, --region and --compare-stages to compare):
     uv run python src/training/evaluate.py --test ../dataset/splits/test.parquet \
         --model-dir artifacts --output-dir artifacts
 """
@@ -19,8 +24,10 @@ Run from the model/ folder:
 import argparse
 import json
 import tarfile
+import tempfile
 from pathlib import Path
 
+import boto3
 import joblib
 import pandas as pd
 from sklearn.metrics import (average_precision_score, confusion_matrix,
@@ -39,25 +46,20 @@ def load_model(model_dir: Path):
     return model, metadata
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--test", required=True)
-    parser.add_argument("--model-dir", required=True)
-    parser.add_argument("--output-dir", required=True)
-    args = parser.parse_args()
+def download_model(region: str, s3_uri: str):
+    """Download a registered model's model.tar.gz and load it."""
+    bucket, key = s3_uri.removeprefix("s3://").split("/", 1)
+    folder = Path(tempfile.mkdtemp())
+    boto3.client("s3", region_name=region).download_file(bucket, key, str(folder / "model.tar.gz"))
+    return load_model(folder)
 
-    model, metadata = load_model(Path(args.model_dir))
-    features, threshold = metadata["features"], metadata["threshold"]
 
-    # Same columns, same order as training. is_fraud is kept aside for marking.
-    test = pd.read_parquet(args.test)
-    X, y = test[features], test["is_fraud"]
-
+def score(model, metadata: dict, test: pd.DataFrame):
+    """Test scores for one model, using its own features and threshold."""
+    X, y = test[metadata["features"]], test["is_fraud"]
     # The model only sees X. y is used afterwards to check its answers.
     probs = model.predict_proba(X)[:, 1]
-    flagged = (probs >= threshold).astype(int)
-
-    tn, fp, fn, tp = confusion_matrix(y, flagged).ravel()
+    flagged = (probs >= metadata["threshold"]).astype(int)
     scores = {
         "pr_auc": average_precision_score(y, probs),
         "roc_auc": roc_auc_score(y, probs),
@@ -65,8 +67,44 @@ def main():
         "recall": recall_score(y, flagged),
         "f1": f1_score(y, flagged),
     }
+    return scores, confusion_matrix(y, flagged).ravel()
 
-    print(f"Test set: {len(test):,} transactions, {int(y.sum()):,} fraud, "
+
+def current_models(region: str, model_group: str, stages: list[str]) -> dict:
+    """The model version in each stage, from the Model Registry. Empty stages are left out."""
+    sm = boto3.client("sagemaker", region_name=region)
+    found = {}
+    for stage in stages:
+        results = sm.search(
+            Resource="ModelPackage",
+            SearchExpression={"Filters": [
+                {"Name": "ModelPackageGroupName", "Operator": "Equals", "Value": model_group},
+                {"Name": "ModelLifeCycle.Stage", "Operator": "Equals", "Value": stage},
+            ]},
+            SortBy="CreationTime", SortOrder="Descending",
+        )["Results"]
+        if results:
+            found[stage] = sm.describe_model_package(
+                ModelPackageName=results[0]["ModelPackage"]["ModelPackageArn"])
+    return found
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--test", required=True)
+    parser.add_argument("--model-dir", required=True)
+    parser.add_argument("--output-dir", required=True)
+    parser.add_argument("--model-group", help="Compare with the models in use in this Model Registry group")
+    parser.add_argument("--region")
+    parser.add_argument("--compare-stages", help="Comma-separated, e.g. Production,Development")
+    args = parser.parse_args()
+
+    model, metadata = load_model(Path(args.model_dir))
+    threshold = metadata["threshold"]
+    test = pd.read_parquet(args.test)
+    scores, (tn, fp, fn, tp) = score(model, metadata, test)
+
+    print(f"Test set: {len(test):,} transactions, {int(test['is_fraud'].sum()):,} fraud, "
           f"threshold {threshold:.4f}\n")
     print(f"{'metric':<12}{'test':>8}{'validation':>12}")
     for name in ("pr_auc", "precision", "recall"):
@@ -76,7 +114,24 @@ def main():
     print(f"Fraud caught:      {tp:>7,} of {tp + fn:,}")
     print(f"Fraud missed:      {fn:>7,}")
     print(f"False alarms:      {fp:>7,}  (genuine transactions flagged)")
-    print(f"Correctly passed:  {tn:>7,}")
+    print(f"Correctly passed:  {tn:>7,}\n")
+
+    # The models in use, scored on the same test set
+    comparison = {}
+    if args.model_group:
+        stages = args.compare_stages.split(",")
+        for stage, package in current_models(args.region, args.model_group, stages).items():
+            old_model, old_metadata = download_model(
+                args.region, package["InferenceSpecification"]["Containers"][0]["ModelDataUrl"])
+            old_pr_auc = score(old_model, old_metadata, test)[0]["pr_auc"]
+            comparison[stage] = {"version": package["ModelPackageVersion"], "pr_auc": float(old_pr_auc),
+                                 "difference": float(scores["pr_auc"] - old_pr_auc)}
+    beats_current = all(c["difference"] > 0 for c in comparison.values())
+    summary = f"Test PR-AUC {scores['pr_auc']:.4f}. " + ("; ".join(
+        f"{stage} v{c['version']}: {c['pr_auc']:.4f} ({c['difference']:+.4f})"
+        for stage, c in comparison.items()) or "No models in use to compare with") + "."
+    print(summary)
+    print("Beats every model in use" if beats_current else "Does not beat every model in use")
 
     # SageMaker Model Registry understands this layout and shows the numbers
     # next to each model version.
@@ -89,6 +144,9 @@ def main():
                              "false_negative": int(fn), "true_positive": int(tp)},
         "threshold": threshold,
         "test_rows": len(test),
+        "comparison": comparison,
+        "beats_current": beats_current,
+        "summary": summary,
     }
     out = Path(args.output_dir)
     out.mkdir(parents=True, exist_ok=True)

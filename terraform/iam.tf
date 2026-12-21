@@ -7,7 +7,7 @@ resource "aws_iam_user" "kind" {
 data "aws_iam_policy_document" "kind" {
   statement {
     sid       = "FindModelVersions"
-    actions   = ["sagemaker:ListModelPackages"]
+    actions   = ["sagemaker:Search"]
     resources = ["*"]
   }
 
