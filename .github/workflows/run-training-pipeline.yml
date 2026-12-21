@@ -20,9 +20,11 @@ jobs:
           aws-region: eu-west-2
 
       - name: Run the training pipeline
+        id: run
         run: |
           ARN=$(aws sagemaker start-pipeline-execution --pipeline-name mlops-sagemaker-dev-training-pipeline \
             --query PipelineExecutionArn --output text)
+          echo "arn=$ARN" >> "$GITHUB_OUTPUT"
           echo "Started $ARN"
           while true; do
             STATUS=$(aws sagemaker describe-pipeline-execution --pipeline-execution-arn "$ARN" \
@@ -30,10 +32,28 @@ jobs:
             echo "$(date +%H:%M) $STATUS"
             case "$STATUS" in
               Executing|Stopping) sleep 60 ;;
-              Succeeded) exit 0 ;;
-              *)
-                aws sagemaker list-pipeline-execution-steps --pipeline-execution-arn "$ARN" \
-                  --query 'PipelineExecutionSteps[].[StepName,StepStatus,FailureReason]' --output table
-                exit 1 ;;
+              *) break ;;
             esac
           done
+          [ "$STATUS" = Succeeded ]
+
+      - name: Show the result
+        if: always() && steps.run.outputs.arn != ''
+        env:
+          ARN: ${{ steps.run.outputs.arn }}
+        run: |
+          aws sagemaker list-pipeline-execution-steps --pipeline-execution-arn "$ARN" \
+            --query 'PipelineExecutionSteps[].[StepName,StepStatus,FailureReason]' --output table
+          MODEL=$(aws sagemaker list-pipeline-execution-steps --pipeline-execution-arn "$ARN" \
+            --query 'PipelineExecutionSteps[?Metadata.RegisterModel] | [0].Metadata.RegisterModel.Arn' --output text)
+          if [ "$MODEL" != None ]; then
+            IFS=$'\t' read -r VERSION STAGE SCORES < <(aws sagemaker describe-model-package --model-package-name "$MODEL" \
+              --query '[ModelPackageVersion, ModelLifeCycle.Stage, ModelLifeCycle.StageDescription]' --output text)
+            RESULT="Version $VERSION registered as $STAGE. $SCORES"
+          else
+            RESULT=$(aws sagemaker list-pipeline-execution-steps --pipeline-execution-arn "$ARN" \
+              --query 'PipelineExecutionSteps[?FailureReason] | [0].FailureReason' --output text)
+          fi
+          echo "$RESULT"
+          echo "### Training result" >> "$GITHUB_STEP_SUMMARY"
+          echo "$RESULT" >> "$GITHUB_STEP_SUMMARY"
