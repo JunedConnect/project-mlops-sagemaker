@@ -33,6 +33,10 @@
 - [Feature store example with Feast](https://kserve.github.io/website/docs/model-serving/predictive-inference/transformers/feast-feature-store)
 - [Python SDK](https://kserve.github.io/website/docs/reference/python-runtime-sdk/python-runtime-sdk-api)
 
+### Request logger (`model.yml`)
+
+- [Store logs in blob storage](https://kserve.github.io/website/docs/model-serving/predictive-inference/logger/blob-storage-logger)
+
 ### Sending requests
 
 - [V2 protocol](https://kserve.github.io/website/docs/concepts/architecture/data-plane/v2-protocol)

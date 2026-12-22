@@ -59,7 +59,7 @@ aws-secret: .env
 	kubectl create secret generic aws-credentials -n model --from-env-file=.env
 
 # Deploys the Active model version in MODEL_STAGE. Its S3 path goes into storageUri,
-# and its threshold comes from its evaluation.json.
+# the logger writes to logs/ in its bucket, and its threshold comes from its evaluation.json.
 deploy-model: .env
 	ARN=$$(aws sagemaker search --resource ModelPackage --sort-by CreationTime --sort-order Descending \
 		--search-expression '{"Filters": [{"Name": "ModelPackageGroupName", "Operator": "Equals", "Value": "$(MODEL_GROUP)"}, {"Name": "ModelLifeCycle.Stage", "Operator": "Equals", "Value": "$(MODEL_STAGE)"}, {"Name": "ModelLifeCycle.StageStatus", "Operator": "Equals", "Value": "Active"}]}' \
@@ -68,9 +68,11 @@ deploy-model: .env
 	echo "Deploying $$ARN" && \
 	export MODEL_URI=$$(aws sagemaker describe-model-package --model-package-name $$ARN \
 		--query "InferenceSpecification.Containers[0].ModelDataUrl" --output text) && \
+	export LOG_URL=$$(echo $$MODEL_URI | cut -d/ -f1-3)/logs && \
+	export MODEL_VERSION=$${ARN##*/} && \
 	export THRESHOLD=$$(aws s3 cp $$(aws sagemaker describe-model-package --model-package-name $$ARN \
 		--query "ModelMetrics.ModelQuality.Statistics.S3Uri" --output text) - | jq -r .threshold) && \
-	envsubst '$$MODEL_URI $$THRESHOLD' < model.yml | kubectl apply -f -
+	envsubst '$$MODEL_URI $$LOG_URL $$MODEL_VERSION $$THRESHOLD' < model.yml | kubectl apply -f -
 	kubectl wait --for=condition=Ready inferenceservice/fraud-model -n model --timeout=300s
 
 # Open http://localhost:8080 afterwards

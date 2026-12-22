@@ -8,7 +8,7 @@ metadata:
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: model-storage
+  name: storage
   namespace: model
 secrets:
   - name: aws-credentials # makefile will create this secret with the AWS credentials from the .env file
@@ -26,14 +26,13 @@ spec:
     maxReplicas: 3
     scaleMetric: concurrency
     scaleTarget: 1
-    serviceAccountName: model-storage
+    serviceAccountName: storage
     model:
       modelFormat:
         name: sklearn
       storageUri: "${MODEL_URI}" # an s3 URI filled in by the makefile "deploy-model"
       env:
-        # not in KServe's docs, only in the server's source: https://github.com/kserve/kserve/blob/v0.22.0-rc1/python/sklearnserver/sklearnserver/model.py#L61
-        - name: PREDICT_PROBA
+        - name: PREDICT_PROBA # not in KServe's docs, only in the server's source: https://github.com/kserve/kserve/blob/v0.22.0-rc1/python/sklearnserver/sklearnserver/model.py#L61
           value: "true"
       resources:
         requests:
@@ -42,6 +41,17 @@ spec:
         limits:
           cpu: 750m
           memory: 1024Mi
+    logger:
+      mode: all
+      url: "${LOG_URL}" # logs/ folder in the model's bucket, filled in by the makefile "deploy-model"
+      storage:
+        path: "v${MODEL_VERSION}" # keeps each model version's logs apart
+        parameters:
+          type: s3
+          format: json
+        key: logger-credentials
+      batchSize: 100
+      batchInterval: 60s
   transformer:
     minReplicas: 1
     maxReplicas: 3

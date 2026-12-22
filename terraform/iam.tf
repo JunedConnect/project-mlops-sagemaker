@@ -30,6 +30,12 @@ data "aws_iam_policy_document" "kind" {
   }
 
   statement {
+    sid       = "WriteInferenceLogs"
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.this.arn}/logs/*"]
+  }
+
+  statement {
     sid       = "ReadCardFeatures"
     actions   = ["sagemaker:GetRecord"]
     resources = [aws_sagemaker_feature_group.cards.arn]
