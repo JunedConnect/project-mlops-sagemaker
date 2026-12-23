@@ -132,19 +132,22 @@ def main():
     rate_moved = not old_rate / args.flag_rate_change <= new_rate <= old_rate * args.flag_rate_change
     prediction_drift = status(score_psi) == "drift" or rate_moved
 
-    found = f"{new_rate:.2%} (was {old_rate:.2%} in training)"
+    found = f"{new_rate:.2%} (was {old_rate:.2%} on the test data)"
     limits = f"below {old_rate / args.flag_rate_change:.2%} or above {old_rate * args.flag_rate_change:.2%}"
 
     # Markdown, also shown on the GitHub run page
-    lines = [f"Model v{version}, {len(features):,} new payments", "",
+    lines = [f"- **Model:** v{version}",
+             f"- **New payments data:** the {len(features):,} payments send_payments.py sent to the live model",
+             "- **Training data and test data:** the payments the model was trained and tested on", "",
              f"#### 1. Data drift: {'yes' if drifted else 'no'}",
-             f"Do the new payments look like the training data? PSI 0 means the same, drift if above {args.psi_drift}.", "",
+             f"Does the new payments data look like the training data? "
+             f"PSI 0 means the same, drift if above {args.psi_drift}.", "",
              f"| {'Feature':<20} | PSI   | Result |",
              f"|{'-' * 22}|-------|--------|"]
     lines += [f"| {name:<20} | {value:.3f} | {status(value):<6} |" for name, value in feature_psi.items()]
     lines += ["",
               f"#### 2. Prediction drift: {'yes' if prediction_drift else 'no'}",
-              "Does the model answer like it did on its test data?", "",
+              "Does the model answer the new payments data like it answered the test data?", "",
               f"| {'Check':<32} | {'Found':<38} | {'Drift if':<26} | Result |",
               f"|{'-' * 34}|{'-' * 40}|{'-' * 28}|--------|",
               f"| {'Payments flagged as fraud':<32} | {found:<38} | {limits:<26} | {'drift' if rate_moved else 'fine':<6} |",

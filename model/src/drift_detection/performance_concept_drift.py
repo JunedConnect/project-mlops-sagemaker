@@ -66,29 +66,33 @@ def main():
     data_drift = drift["data_drift"]["drift"]
     if dropped and data_drift:
         concept_drift = "can't tell"
-        conclusion = "Performance dropped, and the payments changed too (data drift), which is probably why."
+        conclusion = "Performance dropped, and the new payments data looks different too (data drift), which is probably why."
     elif dropped:
         concept_drift = "likely"
-        conclusion = "Performance dropped but the payments look the same, so what counts as fraud has probably changed."
+        conclusion = ("Performance dropped but the new payments data looks like the training data, "
+                      "so what counts as fraud has probably changed.")
     elif data_drift:
         concept_drift = "no"
-        conclusion = "The payments changed (data drift), but the model copes."
+        conclusion = "The new payments data looks different (data drift), but the model copes."
     else:
         concept_drift = "no"
-        conclusion = "Performance is fine and the payments look the same."
+        conclusion = "Performance is fine and the new payments data looks like the training data."
 
     # Markdown, also shown on the GitHub run page
     labels = {"pr_auc": "PR-AUC (overall score)",
               "precision": "Precision (flagged that were real fraud)",
               "recall": "Recall (real fraud that was caught)"}
     lines = [f"#### 3. Performance: {'dropped' if dropped else 'fine'}",
-             "Is the model still as good as in training?", "",
-             f"| {'':<40} | Test data (training) | New payments | Dropped if   |",
-             f"|{'-' * 42}|----------------------|--------------|--------------|"]
+             "Is the model as good on the new payments data as it was on the test data?", "",
+             f"| {'Score':<40} | On the test data | On the new payments data | Dropped if    |",
+             f"|{'-' * 42}|------------------|--------------------------|---------------|"]
     for name, label in labels.items():
-        limit = f"below {before[name] - args.max_pr_auc_drop:.4f}" if name == "pr_auc" else "not checked"
-        lines += [f"| {label:<40} | {before[name]:<20.4f} | {now[name]:<12.4f} | {limit:<12} |"]
-    lines += ["", f"{int(truth.sum()):,} of the new payments were real fraud.", "",
+        style = ".4f" if name == "pr_auc" else ".1%"
+        limit = f"below {before[name] - args.max_pr_auc_drop:.4f}" if name == "pr_auc" else "for info only"
+        lines += [f"| {label:<40} | {before[name]:<16{style}} | {now[name]:<24{style}} | {limit:<13} |"]
+    caught = int((truth & flagged).sum())
+    lines += ["", f"In the new payments data, {int(truth.sum()):,} were real fraud. "
+                  f"The model flagged {int(flagged.sum()):,} payments and {caught:,} of them were real fraud.", "",
               f"#### 4. Concept drift: {concept_drift}",
               conclusion]
     summary = "\n".join(lines)
