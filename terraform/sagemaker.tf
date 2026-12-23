@@ -133,6 +133,25 @@ resource "aws_sagemaker_pipeline" "training" {
   }
 }
 
+resource "aws_sagemaker_pipeline" "drift_detection" {
+  pipeline_name         = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-drift-detection-pipeline"
+  pipeline_display_name = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-drift-detection-pipeline"
+  role_arn              = aws_iam_role.sagemaker.arn
+
+  pipeline_definition = jsonencode({
+    Version = "2020-12-01"
+    Steps = [{
+      Name      = "Placeholder"
+      Type      = "Fail"
+      Arguments = { ErrorMessage = "Placeholder: run model/pipeline/drift_detection_pipeline.py to deploy the real pipeline" }
+    }]
+  })
+
+  lifecycle {
+    ignore_changes = [pipeline_definition]
+  }
+}
+
 resource "aws_sagemaker_feature_group" "transactions" {
   feature_group_name             = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-transactions"
   record_identifier_feature_name = "trans_num"

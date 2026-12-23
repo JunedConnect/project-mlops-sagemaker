@@ -8,7 +8,7 @@
 - `prom-graf-values.yml` - settings for the Prometheus and Grafana chart
 - `monitoring.yml` - PodMonitor so Prometheus collects the model's metrics
 - `dashboard.yml` - Grafana dashboard for the model, loaded by Grafana automatically
-- `kind-config.yaml` - kind cluster with port 8080 for the UI
+- `kind-config.yaml` - kind cluster with localhost ports for the UI and monitoring
 - `Makefile` - `make all` sets everything up
 
 ## References

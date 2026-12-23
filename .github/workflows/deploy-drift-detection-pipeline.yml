@@ -1,0 +1,44 @@
+name: deploy-drift-detection-pipeline
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - dev
+    paths:
+      - model/pipeline/drift_detection_pipeline.py
+      - model/src/drift_detection/data_prediction_drift.py
+      - model/src/drift_detection/performance_concept_drift.py
+
+jobs:
+  deploy-drift-detection-pipeline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+      contents: read
+    defaults:
+      run:
+        working-directory: ./model
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Login to AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_GITHUB_ROLE_ARN }}
+          role-session-name: github-actions-session
+          aws-region: eu-west-2
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.6"
+
+      - name: Install dependencies
+        run: uv sync --group dev
+
+      - name: Deploy the drift detection pipeline
+        run: uv run python pipeline/drift_detection_pipeline.py

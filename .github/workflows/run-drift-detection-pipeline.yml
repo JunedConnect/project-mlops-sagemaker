@@ -1,0 +1,69 @@
+name: run-drift-detection-pipeline
+
+on:
+  workflow_dispatch:
+    inputs:
+      replay_name:
+        description: Replay to check. Leave empty for the newest one
+        required: false
+        type: string
+
+jobs:
+  run-drift-detection-pipeline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Login to AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_GITHUB_ROLE_ARN }}
+          role-session-name: github-actions-session
+          aws-region: eu-west-2
+
+      - name: Run the drift detection pipeline
+        id: run
+        env:
+          REPLAY_NAME: ${{ inputs.replay_name }}
+        run: |
+          if [ -z "$REPLAY_NAME" ]; then
+            REPLAY_NAME=$(aws s3 ls s3://mlops-sagemaker-dev-677276074604/monitoring/ --recursive | grep '/answers.csv$' | sort | tail -1 | cut -d/ -f2)
+          fi
+          if [ -z "$REPLAY_NAME" ]; then echo "No replays in S3 yet"; exit 1; fi
+          echo "replay_name=$REPLAY_NAME" >> "$GITHUB_OUTPUT"
+          echo "Checking replay $REPLAY_NAME"
+          ARN=$(aws sagemaker start-pipeline-execution --pipeline-name mlops-sagemaker-dev-drift-detection-pipeline \
+            --pipeline-parameters "Name=ReplayName,Value=$REPLAY_NAME" \
+            --pipeline-execution-display-name "${REPLAY_NAME//_/-}" \
+            --query PipelineExecutionArn --output text)
+          echo "arn=$ARN" >> "$GITHUB_OUTPUT"
+          echo "Started $ARN"
+          while true; do
+            STATUS=$(aws sagemaker describe-pipeline-execution --pipeline-execution-arn "$ARN" \
+              --query PipelineExecutionStatus --output text)
+            echo "$(date +%H:%M) $STATUS"
+            case "$STATUS" in
+              Executing|Stopping) sleep 30 ;;
+              *) break ;;
+            esac
+          done
+          [ "$STATUS" = Succeeded ]
+
+      - name: Show the result
+        if: always() && steps.run.outputs.arn != ''
+        env:
+          ARN: ${{ steps.run.outputs.arn }}
+          REPLAY_NAME: ${{ steps.run.outputs.replay_name }}
+          OUTCOME: ${{ steps.run.outcome }}
+        run: |
+          echo "### Drift detection: $REPLAY_NAME" >> "$GITHUB_STEP_SUMMARY"
+          for RESULT in data_prediction_drift performance_concept_drift; do
+            aws s3 cp "s3://mlops-sagemaker-dev-677276074604/monitoring/$REPLAY_NAME/$RESULT.json" - | jq -r '"- " + .summary' | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          if [ "$OUTCOME" != success ]; then
+            aws sagemaker list-pipeline-execution-steps --pipeline-execution-arn "$ARN" \
+              --query 'PipelineExecutionSteps[?FailureReason] | [0].FailureReason' --output text | tee -a "$GITHUB_STEP_SUMMARY"
+          fi

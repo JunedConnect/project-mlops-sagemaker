@@ -63,17 +63,8 @@ def check(df: pd.DataFrame) -> None:
         raise ValueError("Raw data failed checks: " + "; ".join(problems))
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--input", required=True, help="Raw CSV file, or a folder of them.")
-    parser.add_argument("--output", required=True, help="Clean Parquet file to write.")
-    args = parser.parse_args()
-
-    start = time.time()
-    source = Path(args.input)
-    files = sorted(source.glob("*.csv")) if source.is_dir() else [source]
-    if not files:
-        raise ValueError(f"No CSV files found in {source}")
+def clean(files: list[Path]) -> pd.DataFrame:
+    """Read raw CSV files and return them as one clean table. src/drift_detection/replay.py uses it too."""
     df = pd.concat([pd.read_csv(f, usecols=list(COLUMNS), dtype={"cc_num": "int64"})
                     for f in files], ignore_index=True)
     df = df.rename(columns=COLUMNS)[list(COLUMNS.values())]
@@ -90,7 +81,21 @@ def main():
     print(f"Dropped {before - len(df):,} duplicate transactions")
 
     # trans_num breaks ties, so payments in the same second always come out in the same order.
-    df = df.sort_values(["event_time", "trans_num"]).reset_index(drop=True)
+    return df.sort_values(["event_time", "trans_num"]).reset_index(drop=True)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--input", required=True, help="Raw CSV file, or a folder of them.")
+    parser.add_argument("--output", required=True, help="Clean Parquet file to write.")
+    args = parser.parse_args()
+
+    start = time.time()
+    source = Path(args.input)
+    files = sorted(source.glob("*.csv")) if source.is_dir() else [source]
+    if not files:
+        raise ValueError(f"No CSV files found in {source}")
+    df = clean(files)
 
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(args.output, index=False)
