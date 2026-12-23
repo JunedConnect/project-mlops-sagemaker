@@ -1,11 +1,15 @@
 CLUSTER = mlops-sagemaker
-KSERVE_VERSION = v0.22.0-rc1
+
 SKLEARN_IMAGE = sklearnserver-1-9
 UI_IMAGE = inference-ui
 TRANSFORMER_IMAGE = fraud-transformer
 IMAGE_TAG = local
+
 MODEL_GROUP = mlops-sagemaker-dev
 MODEL_STAGE = Development
+
+KSERVE_VERSION = v0.22.0-rc1
+MONITORING_VERSION = 96.9.3
 
 -include .env
 export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION
@@ -13,9 +17,9 @@ export AWS_SHARED_CREDENTIALS_FILE = /dev/null
 export AWS_CONFIG_FILE = /dev/null
 unexport AWS_PROFILE AWS_SESSION_TOKEN
 
-.PHONY: all create-cluster install-dependencies install-kserve build-images aws-secret deploy-model deploy-ui delete-cluster
+.PHONY: all create-cluster install-dependencies install-kserve build-images aws-secret deploy-model deploy-ui install-monitoring delete-cluster
 
-all: create-cluster install-dependencies install-kserve build-images aws-secret deploy-model deploy-ui
+all: create-cluster install-dependencies install-kserve install-monitoring build-images aws-secret deploy-model deploy-ui
 
 create-cluster:
 	kind create cluster --config kind-config.yaml
@@ -75,10 +79,21 @@ deploy-model: .env
 	envsubst '$$MODEL_URI $$LOG_URL $$MODEL_VERSION $$THRESHOLD' < model.yml | kubectl apply -f -
 	kubectl wait --for=condition=Ready inferenceservice/fraud-model -n model --timeout=300s
 
-# Open http://localhost:8080 afterwards
+# Open http://localhost:8080
 deploy-ui:
 	kubectl apply -f inference-ui.yml
 	kubectl rollout status deployment/inference-ui -n inference-ui --timeout=120s
+
+# Grafana http://localhost:3000, Prometheus http://localhost:9090, Alertmanager http://localhost:9093
+# Grafana user is admin, password from: kubectl get secret -n monitor prom-graf-grafana -o jsonpath='{.data.admin-password}' | base64 -d
+install-monitoring:
+	helm install prom-graf oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack \
+		--version $(MONITORING_VERSION) \
+		--namespace monitor \
+		--create-namespace \
+		--values prom-graf-values.yml \
+		--wait
+	kubectl apply -f monitoring.yml -f dashboard.yml
 
 delete-cluster:
 	kind delete cluster --name $(CLUSTER)
