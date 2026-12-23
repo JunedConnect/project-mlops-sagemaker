@@ -55,6 +55,8 @@ spec:
   transformer:
     minReplicas: 1
     maxReplicas: 3
+    scaleMetric: concurrency
+    scaleTarget: 1
     containers:
       - name: kserve-container
         image: fraud-transformer:local

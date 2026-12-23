@@ -61,7 +61,7 @@ jobs:
         run: |
           echo "### Drift detection: $REPLAY_NAME" >> "$GITHUB_STEP_SUMMARY"
           for RESULT in data_prediction_drift performance_concept_drift; do
-            aws s3 cp "s3://mlops-sagemaker-dev-677276074604/monitoring/$REPLAY_NAME/$RESULT.json" - | jq -r '"- " + .summary' | tee -a "$GITHUB_STEP_SUMMARY"
+            aws s3 cp "s3://mlops-sagemaker-dev-677276074604/monitoring/$REPLAY_NAME/$RESULT.json" - | jq -r '.summary + "\n"' | tee -a "$GITHUB_STEP_SUMMARY"
           done
           if [ "$OUTCOME" != success ]; then
             aws sagemaker list-pipeline-execution-steps --pipeline-execution-arn "$ARN" \

@@ -118,14 +118,11 @@ def main():
     features, scores, version = read_logs(s3, args.bucket, args.logs_prefix,
                                           pd.Timestamp(window["from"]), pd.Timestamp(window["to"]))
     model, metadata, train, test = load_reference(s3, sm, args.model_group, version, Path(tempfile.mkdtemp()))
-    print(f"Model version {version}: {len(features):,} logged requests, {len(scores):,} answers\n")
+    print(f"Read {len(features):,} requests and {len(scores):,} answers from the logs")
 
     # Data drift
     feature_psi = {name: psi(train[name], features[name]) for name in metadata["features"]}
     drifted = [name for name, value in feature_psi.items() if status(value) == "drift"]
-    print("Data drift (logs vs training data)")
-    for name, value in feature_psi.items():
-        print(f"  {name:<22}{value:>8.3f}  {status(value)}")
 
     # Prediction drift. Training did not save its test scores, so the model gives them again here.
     test_scores = pd.Series(model.predict_proba(test[metadata["features"]])[:, 1])
@@ -134,14 +131,25 @@ def main():
     new_rate = float((scores >= metadata["threshold"]).mean())
     rate_moved = not old_rate / args.flag_rate_change <= new_rate <= old_rate * args.flag_rate_change
     prediction_drift = status(score_psi) == "drift" or rate_moved
-    print("\nPrediction drift (logs vs the model on its test data)")
-    print(f"  {'fraud score':<22}{score_psi:>8.3f}  {status(score_psi)}")
-    print(f"  {'flagged as fraud':<22}{old_rate:>8.2%} -> {new_rate:.2%}  {'drift' if rate_moved else 'fine'}")
 
-    summary = (f"Data drift: {'yes (' + ', '.join(drifted) + ')' if drifted else 'no'}. "
-               f"Prediction drift: {'yes' if prediction_drift else 'no'} "
-               f"(score PSI {score_psi:.3f}, flagged {old_rate:.2%} -> {new_rate:.2%}). "
-               f"Model version {version}, {len(features):,} requests.")
+    # Markdown, also shown on the GitHub run page
+    lines = [f"Model v{version}, {len(features):,} replayed payments", "",
+             f"#### 1. Data drift: {'yes' if drifted else 'no'}",
+             f"Do the payments look like the training data? PSI 0 means the same, drift if above {args.psi_drift}.", "",
+             f"| {'Feature':<20} | PSI   | Result |",
+             f"|{'-' * 22}|-------|--------|"]
+    lines += [f"| {name:<20} | {value:.3f} | {status(value):<6} |" for name, value in feature_psi.items()]
+    lines += ["",
+              f"#### 2. Prediction drift: {'yes' if prediction_drift else 'no'}",
+              "Does the model answer like it did on its test data?", "",
+              "|                  | Test data (training) | This replay | Drift if                   |",
+              "|------------------|----------------------|-------------|----------------------------|",
+              f"| Flagged as fraud | {old_rate:<20.2%} | {new_rate:<11.2%} | "
+              f"below {old_rate / args.flag_rate_change:.2%} or above {old_rate * args.flag_rate_change:.2%} |",
+              "",
+              f"Fraud scores compared with the test data: PSI {score_psi:.3f} "
+              f"(0 means the same spread of scores, drift if above {args.psi_drift})."]
+    summary = "\n".join(lines)
     print(f"\n{summary}")
 
     report = {

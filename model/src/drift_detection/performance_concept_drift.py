@@ -65,21 +65,33 @@ def main():
     dropped = before["pr_auc"] - now["pr_auc"] > args.max_pr_auc_drop
     data_drift = drift["data_drift"]["drift"]
     if dropped and data_drift:
-        conclusion = "Performance dropped and the transactions changed (data drift)"
+        concept_drift = "can't tell"
+        conclusion = "Performance dropped, and the payments changed too (data drift), which is probably why."
     elif dropped:
-        conclusion = "Likely concept drift: performance dropped but the transactions look the same"
+        concept_drift = "likely"
+        conclusion = "Performance dropped but the payments look the same, so what counts as fraud has probably changed."
     elif data_drift:
-        conclusion = "The transactions changed (data drift), but the model copes"
+        concept_drift = "no"
+        conclusion = "The payments changed (data drift), but the model copes."
     else:
-        conclusion = "All good"
+        concept_drift = "no"
+        conclusion = "Performance is fine and the payments look the same."
 
-    print(f"Model version {drift['model_version']}: {len(answers):,} answers, {int(truth.sum()):,} real fraud\n")
-    print(f"{'metric':<12}{'training test':>14}{'now':>9}")
-    for name, value in now.items():
-        print(f"{name:<12}{before[name]:>14.4f}{value:>9.4f}")
-    summary = (f"{conclusion}. PR-AUC {before['pr_auc']:.4f} -> {now['pr_auc']:.4f}, "
-               f"recall {before['recall']:.4f} -> {now['recall']:.4f}. "
-               f"Model version {drift['model_version']}, {int(truth.sum()):,} real fraud.")
+    # Markdown, also shown on the GitHub run page
+    labels = {"pr_auc": "PR-AUC (overall score)",
+              "precision": "Precision (flagged that were real fraud)",
+              "recall": "Recall (real fraud that was caught)"}
+    lines = [f"#### 3. Performance: {'dropped' if dropped else 'fine'}",
+             "Is the model still as good as in training?", "",
+             f"| {'':<40} | Test data (training) | This replay | Dropped if   |",
+             f"|{'-' * 42}|----------------------|-------------|--------------|"]
+    for name, label in labels.items():
+        limit = f"below {before[name] - args.max_pr_auc_drop:.4f}" if name == "pr_auc" else "not checked"
+        lines += [f"| {label:<40} | {before[name]:<20.4f} | {now[name]:<11.4f} | {limit:<12} |"]
+    lines += ["", f"The replay had {int(truth.sum()):,} real frauds.", "",
+              f"#### 4. Concept drift: {concept_drift}",
+              conclusion]
+    summary = "\n".join(lines)
     print(f"\n{summary}")
 
     report = {
@@ -90,6 +102,7 @@ def main():
         "now": now,
         "performance_dropped": dropped,
         "data_drift": data_drift,
+        "concept_drift": concept_drift,
         "conclusion": conclusion,
         "summary": summary,
     }
