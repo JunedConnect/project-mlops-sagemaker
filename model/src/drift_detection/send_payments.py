@@ -9,15 +9,15 @@ the last ingested file.
 --history      raw CSV of the quarter before. Only read for the card features that look back
                30 days, nothing from it is sent.
 --start        first day to send
---replay-name  a new name for this replay, which becomes its results folder in S3. Use
+--batch-name   a new name for this batch of payments, which becomes its results folder in S3. Use
                <year>_<quarter>_<week>, plus what you changed if it is a manipulated copy,
                e.g. 2019_q3_week1 or 2019_q3_week1_amt_x3
 
 Everything else is a setting at the top of this file.
 
-The results go to s3://<bucket>/monitoring/<replay name>/, where the drift detection pipeline finds them:
+The results go to s3://<bucket>/monitoring/<batch name>/, where the drift detection pipeline finds them:
     answers.csv  each transaction's real is_fraud and the model's answer
-    replay.json  when the replay ran, so the right logs are read
+    batch.json   when the batch was sent, so the right logs are read
 
 Uploading uses your normal AWS login, like ingest.py.
 
@@ -33,10 +33,10 @@ On kind, open a way in to the model first and keep it running:
     kubectl port-forward --namespace istio-system svc/${INGRESS_GATEWAY_SERVICE} 8081:80
 
 Run from the model/ folder:
-    uv run python src/drift_detection/replay.py \
+    uv run python src/drift_detection/send_payments.py \
         --input ../dataset/split/fraud_dataset_2019_q3.csv \
         --history ../dataset/split/fraud_dataset_2019_q2.csv \
-        --start 2019-07-01 --replay-name 2019_q3_week1
+        --start 2019-07-01 --batch-name 2019_q3_week1
 """
 
 import argparse
@@ -65,7 +65,7 @@ BUCKET = "mlops-sagemaker-dev-677276074604"
 DAYS = 7     # use whole weeks, or day_of_week shows up as drift
 WORKERS = 8  # requests sent at the same time
 
-# The logger writes to S3 in batches (batchInterval in model.yml), so the last logs land a little after the replay ends
+# The logger writes to S3 in batches (batchInterval in model.yml), so the last logs land a little after the last request
 LOG_DELAY = timedelta(minutes=2)
 
 
@@ -96,17 +96,17 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", required=True, help="Raw CSV file with the days to send.")
     parser.add_argument("--history", required=True, help="Raw CSV file of the quarter before --input.")
-    parser.add_argument("--start", required=True, help="First day to replay, e.g. 2019-07-01.")
-    parser.add_argument("--replay-name", required=True, help="A new name for this replay, e.g. 2019_q3_week1.")
+    parser.add_argument("--start", required=True, help="First day to send, e.g. 2019-07-01.")
+    parser.add_argument("--batch-name", required=True, help="A new name for this batch of payments, e.g. 2019_q3_week1.")
     args = parser.parse_args()
 
-    if not re.fullmatch(r"[a-z0-9_]+", args.replay_name):
-        raise ValueError("--replay-name can only have lowercase letters, numbers and _")
-    # Checked before sending: a reused name would mix this replay's results with an older one's
+    if not re.fullmatch(r"[a-z0-9_]+", args.batch_name):
+        raise ValueError("--batch-name can only have lowercase letters, numbers and _")
+    # Checked before sending: a reused name would mix this batch's results with an older one's
     s3 = boto3.client("s3")
-    folder = f"monitoring/{args.replay_name}/"
+    folder = f"monitoring/{args.batch_name}/"
     if s3.list_objects_v2(Bucket=BUCKET, Prefix=folder).get("KeyCount"):
-        raise ValueError(f"s3://{BUCKET}/{folder} already exists, pick another --replay-name")
+        raise ValueError(f"s3://{BUCKET}/{folder} already exists, pick another --batch-name")
 
     start = pd.Timestamp(args.start)
     end = start + timedelta(days=DAYS)
@@ -132,7 +132,7 @@ def main():
     results["probability"] = [a["probability"] for a in answers]
     results["fraud"] = [a["fraud"] for a in answers]
     s3.put_object(Bucket=BUCKET, Key=f"{folder}answers.csv", Body=results.to_csv(index=False).encode())
-    s3.put_object(Bucket=BUCKET, Key=f"{folder}replay.json",
+    s3.put_object(Bucket=BUCKET, Key=f"{folder}batch.json",
                   Body=json.dumps({"from": log_from.isoformat(), "to": log_to.isoformat()}).encode())
 
     print(f"Sent {len(answers):,} requests in {time.time() - began:.0f}s. "

@@ -64,7 +64,7 @@ def check(df: pd.DataFrame) -> None:
 
 
 def clean(files: list[Path]) -> pd.DataFrame:
-    """Read raw CSV files and return them as one clean table. src/drift_detection/replay.py uses it too."""
+    """Read raw CSV files and return them as one clean table. src/drift_detection/send_payments.py uses it too."""
     df = pd.concat([pd.read_csv(f, usecols=list(COLUMNS), dtype={"cc_num": "int64"})
                     for f in files], ignore_index=True)
     df = df.rename(columns=COLUMNS)[list(COLUMNS.values())]

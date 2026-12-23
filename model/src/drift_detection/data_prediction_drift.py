@@ -7,8 +7,8 @@ Both use PSI, which compares how two lists of values are spread out: 0 means the
 above 0.1 is worth watching, above 0.25 is drift. The share of transactions flagged as fraud
 is compared too: fraud is so rare that it can double without the score PSI noticing.
 
-The logs are the ones KServe's request logger wrote while the replay ran (replay.json, from
-replay.py). Their folder says which model version answered, e.g. logs/model/fraud-model/predictor/v4/.
+The logs are the ones KServe's request logger wrote while the batch was sent (batch.json,
+from send_payments.py). Their folder says which model version answered, e.g. logs/model/fraud-model/predictor/v4/.
 
 Output: data_prediction_drift.json, which performance_concept_drift.py also reads.
 
@@ -42,7 +42,7 @@ def read_logs(s3, bucket: str, prefix: str, start: pd.Timestamp, end: pd.Timesta
 
     versions = {key.removeprefix(prefix).split("/")[0].removeprefix("v") for key in keys}
     if len(versions) > 1:
-        raise ValueError(f"The model changed during the replay, the logs are from versions {sorted(versions)}")
+        raise ValueError(f"The model changed while the batch was sent, the logs are from versions {sorted(versions)}")
 
     features, scores = [], []
     for key in keys:
@@ -100,7 +100,7 @@ def main():
     parser.add_argument("--bucket", required=True)
     parser.add_argument("--logs-prefix", required=True, help="Folder with one subfolder of logs per model version")
     parser.add_argument("--model-group", required=True)
-    parser.add_argument("--replay-dir", required=True, help="Folder with the replay's replay.json")
+    parser.add_argument("--batch-dir", required=True, help="Folder with the batch's batch.json")
     parser.add_argument("--psi-watch", type=float, required=True)
     parser.add_argument("--psi-drift", type=float, required=True)
     parser.add_argument("--flag-rate-change", type=float, required=True,
@@ -114,7 +114,7 @@ def main():
     def status(value: float) -> str:
         return "drift" if value > args.psi_drift else "watch" if value > args.psi_watch else "fine"
 
-    window = json.loads((Path(args.replay_dir) / "replay.json").read_text())
+    window = json.loads((Path(args.batch_dir) / "batch.json").read_text())
     features, scores, version = read_logs(s3, args.bucket, args.logs_prefix,
                                           pd.Timestamp(window["from"]), pd.Timestamp(window["to"]))
     model, metadata, train, test = load_reference(s3, sm, args.model_group, version, Path(tempfile.mkdtemp()))
@@ -132,23 +132,24 @@ def main():
     rate_moved = not old_rate / args.flag_rate_change <= new_rate <= old_rate * args.flag_rate_change
     prediction_drift = status(score_psi) == "drift" or rate_moved
 
+    found = f"{new_rate:.2%} (was {old_rate:.2%} in training)"
+    limits = f"below {old_rate / args.flag_rate_change:.2%} or above {old_rate * args.flag_rate_change:.2%}"
+
     # Markdown, also shown on the GitHub run page
-    lines = [f"Model v{version}, {len(features):,} replayed payments", "",
+    lines = [f"Model v{version}, {len(features):,} new payments", "",
              f"#### 1. Data drift: {'yes' if drifted else 'no'}",
-             f"Do the payments look like the training data? PSI 0 means the same, drift if above {args.psi_drift}.", "",
+             f"Do the new payments look like the training data? PSI 0 means the same, drift if above {args.psi_drift}.", "",
              f"| {'Feature':<20} | PSI   | Result |",
              f"|{'-' * 22}|-------|--------|"]
     lines += [f"| {name:<20} | {value:.3f} | {status(value):<6} |" for name, value in feature_psi.items()]
     lines += ["",
               f"#### 2. Prediction drift: {'yes' if prediction_drift else 'no'}",
               "Does the model answer like it did on its test data?", "",
-              "|                  | Test data (training) | This replay | Drift if                   |",
-              "|------------------|----------------------|-------------|----------------------------|",
-              f"| Flagged as fraud | {old_rate:<20.2%} | {new_rate:<11.2%} | "
-              f"below {old_rate / args.flag_rate_change:.2%} or above {old_rate * args.flag_rate_change:.2%} |",
-              "",
-              f"Fraud scores compared with the test data: PSI {score_psi:.3f} "
-              f"(0 means the same spread of scores, drift if above {args.psi_drift})."]
+              f"| {'Check':<32} | {'Found':<38} | {'Drift if':<26} | Result |",
+              f"|{'-' * 34}|{'-' * 40}|{'-' * 28}|--------|",
+              f"| {'Payments flagged as fraud':<32} | {found:<38} | {limits:<26} | {'drift' if rate_moved else 'fine':<6} |",
+              f"| {'Difference in fraud scores (PSI)':<32} | {score_psi:<38.3f} | "
+              f"{f'above {args.psi_drift}':<26} | {status(score_psi):<6} |"]
     summary = "\n".join(lines)
     print(f"\n{summary}")
 

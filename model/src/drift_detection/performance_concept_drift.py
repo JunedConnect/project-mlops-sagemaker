@@ -1,6 +1,6 @@
 """Check whether the model is still good, now that we know which transactions were fraud.
 
-Marks the answers the model gave during a replay (answers.csv, from replay.py) and compares the
+Marks the answers the model gave to a batch of payments (answers.csv, from send_payments.py) and compares the
 result with its test scores from training (evaluation.json). The model is not run again.
 
 Performance and data drift together give the conclusion:
@@ -43,17 +43,17 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--region", required=True)
     parser.add_argument("--model-group", required=True)
-    parser.add_argument("--replay-dir", required=True, help="Folder with the replay's answers.csv and data_prediction_drift.json")
+    parser.add_argument("--batch-dir", required=True, help="Folder with the batch's answers.csv and data_prediction_drift.json")
     parser.add_argument("--max-pr-auc-drop", type=float, required=True)
     parser.add_argument("--output-dir", required=True)
     args = parser.parse_args()
 
-    replay = Path(args.replay_dir)
-    drift = json.loads((replay / "data_prediction_drift.json").read_text())
-    answers = pd.read_csv(replay / "answers.csv")
+    batch = Path(args.batch_dir)
+    drift = json.loads((batch / "data_prediction_drift.json").read_text())
+    answers = pd.read_csv(batch / "answers.csv")
     truth, flagged = answers["is_fraud"], answers["fraud"].astype(int)
     if truth.sum() == 0:
-        raise ValueError("No real fraud in this replay, so performance cannot be measured. Replay more days")
+        raise ValueError("No real fraud in this batch, so performance cannot be measured. Send more days")
 
     before = training_scores(args.region, args.model_group, drift["model_version"])
     now = {
@@ -83,12 +83,12 @@ def main():
               "recall": "Recall (real fraud that was caught)"}
     lines = [f"#### 3. Performance: {'dropped' if dropped else 'fine'}",
              "Is the model still as good as in training?", "",
-             f"| {'':<40} | Test data (training) | This replay | Dropped if   |",
-             f"|{'-' * 42}|----------------------|-------------|--------------|"]
+             f"| {'':<40} | Test data (training) | New payments | Dropped if   |",
+             f"|{'-' * 42}|----------------------|--------------|--------------|"]
     for name, label in labels.items():
         limit = f"below {before[name] - args.max_pr_auc_drop:.4f}" if name == "pr_auc" else "not checked"
-        lines += [f"| {label:<40} | {before[name]:<20.4f} | {now[name]:<11.4f} | {limit:<12} |"]
-    lines += ["", f"The replay had {int(truth.sum()):,} real frauds.", "",
+        lines += [f"| {label:<40} | {before[name]:<20.4f} | {now[name]:<12.4f} | {limit:<12} |"]
+    lines += ["", f"{int(truth.sum()):,} of the new payments were real fraud.", "",
               f"#### 4. Concept drift: {concept_drift}",
               conclusion]
     summary = "\n".join(lines)

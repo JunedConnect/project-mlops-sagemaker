@@ -3,8 +3,8 @@ name: run-drift-detection-pipeline
 on:
   workflow_dispatch:
     inputs:
-      replay_name:
-        description: Replay to check. Leave empty for the newest one
+      batch_name:
+        description: Batch of payments to check. Leave empty for the newest one
         required: false
         type: string
 
@@ -27,17 +27,17 @@ jobs:
       - name: Run the drift detection pipeline
         id: run
         env:
-          REPLAY_NAME: ${{ inputs.replay_name }}
+          BATCH_NAME: ${{ inputs.batch_name }}
         run: |
-          if [ -z "$REPLAY_NAME" ]; then
-            REPLAY_NAME=$(aws s3 ls s3://mlops-sagemaker-dev-677276074604/monitoring/ --recursive | grep '/answers.csv$' | sort | tail -1 | cut -d/ -f2)
+          if [ -z "$BATCH_NAME" ]; then
+            BATCH_NAME=$(aws s3 ls s3://mlops-sagemaker-dev-677276074604/monitoring/ --recursive | grep '/answers.csv$' | sort | tail -1 | cut -d/ -f2)
           fi
-          if [ -z "$REPLAY_NAME" ]; then echo "No replays in S3 yet"; exit 1; fi
-          echo "replay_name=$REPLAY_NAME" >> "$GITHUB_OUTPUT"
-          echo "Checking replay $REPLAY_NAME"
+          if [ -z "$BATCH_NAME" ]; then echo "No batches in S3 yet"; exit 1; fi
+          echo "batch_name=$BATCH_NAME" >> "$GITHUB_OUTPUT"
+          echo "Checking batch $BATCH_NAME"
           ARN=$(aws sagemaker start-pipeline-execution --pipeline-name mlops-sagemaker-dev-drift-detection-pipeline \
-            --pipeline-parameters "Name=ReplayName,Value=$REPLAY_NAME" \
-            --pipeline-execution-display-name "${REPLAY_NAME//_/-}" \
+            --pipeline-parameters "Name=BatchName,Value=$BATCH_NAME" \
+            --pipeline-execution-display-name "${BATCH_NAME//_/-}" \
             --query PipelineExecutionArn --output text)
           echo "arn=$ARN" >> "$GITHUB_OUTPUT"
           echo "Started $ARN"
@@ -56,12 +56,12 @@ jobs:
         if: always() && steps.run.outputs.arn != ''
         env:
           ARN: ${{ steps.run.outputs.arn }}
-          REPLAY_NAME: ${{ steps.run.outputs.replay_name }}
+          BATCH_NAME: ${{ steps.run.outputs.batch_name }}
           OUTCOME: ${{ steps.run.outcome }}
         run: |
-          echo "### Drift detection: $REPLAY_NAME" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Drift detection: $BATCH_NAME" >> "$GITHUB_STEP_SUMMARY"
           for RESULT in data_prediction_drift performance_concept_drift; do
-            aws s3 cp "s3://mlops-sagemaker-dev-677276074604/monitoring/$REPLAY_NAME/$RESULT.json" - | jq -r '.summary + "\n"' | tee -a "$GITHUB_STEP_SUMMARY"
+            aws s3 cp "s3://mlops-sagemaker-dev-677276074604/monitoring/$BATCH_NAME/$RESULT.json" - | jq -r '.summary + "\n"' | tee -a "$GITHUB_STEP_SUMMARY"
           done
           if [ "$OUTCOME" != success ]; then
             aws sagemaker list-pipeline-execution-steps --pipeline-execution-arn "$ARN" \
