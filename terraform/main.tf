@@ -39,22 +39,19 @@
 module "ecr_inference_ui" {
   source = "./modules/ecr"
 
-  name                 = "inference-ui"
-  image_tag_mutability = "MUTABLE"
+  name = "inference-ui"
 }
 
 module "ecr_fraud_transformer" {
   source = "./modules/ecr"
 
-  name                 = "fraud-transformer"
-  image_tag_mutability = "MUTABLE"
+  name = "fraud-transformer"
 }
 
 module "ecr_sklearnserver" {
   source = "./modules/ecr"
 
-  name                 = "sklearnserver-1-9"
-  image_tag_mutability = "MUTABLE"
+  name = "sklearnserver-1-9"
 }
 
 module "kind-iam" {
