@@ -37,7 +37,7 @@ resource "aws_eks_cluster" "this" {
 resource "aws_eks_addon" "metrics-server" {
   cluster_name = var.name
   addon_name = "metrics-server"
-  addon_version = "v0.8.0-eksbuild.2"
+  addon_version = "v0.9.2-eksbuild.1"
   resolve_conflicts_on_create = "OVERWRITE"
 
   depends_on = [
@@ -49,7 +49,7 @@ resource "aws_eks_addon" "metrics-server" {
 resource "aws_eks_addon" "eks-node-monitoring-agent" {
   cluster_name = var.name
   addon_name = "eks-node-monitoring-agent"
-  addon_version = "v1.4.1-eksbuild.1"
+  addon_version = "v1.7.8-eksbuild.1"
   resolve_conflicts_on_create = "OVERWRITE"
 
   depends_on = [
@@ -61,7 +61,7 @@ resource "aws_eks_addon" "eks-node-monitoring-agent" {
 resource "aws_eks_addon" "eks-pod-identity-agent" {
   cluster_name = var.name
   addon_name = "eks-pod-identity-agent"
-  addon_version = "v1.3.9-eksbuild.3"
+  addon_version = "v1.5.0-eksbuild.3"
   
   depends_on = [
     aws_eks_cluster.this,
@@ -72,7 +72,7 @@ resource "aws_eks_addon" "eks-pod-identity-agent" {
 resource "aws_eks_addon" "coredns" {
   cluster_name                = var.name
   addon_name                  = "coredns"
-  addon_version               = "v1.12.3-eksbuild.1"
+  addon_version               = "v1.14.7-eksbuild.48"
   resolve_conflicts_on_create = "OVERWRITE"
   
   depends_on = [

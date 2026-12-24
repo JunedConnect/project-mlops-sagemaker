@@ -34,14 +34,79 @@
 
 #   cert_manager_namespace = var.cert_manager_namespace
 #   external_dns_namespace = var.external_dns_namespace
-#   external_secrets_namespace = var.external_secrets_namespace
 # }
+
+module "ecr_inference_ui" {
+  source = "./modules/ecr"
+
+  name                 = "inference-ui"
+  image_tag_mutability = "MUTABLE"
+}
+
+module "ecr_fraud_transformer" {
+  source = "./modules/ecr"
+
+  name                 = "fraud-transformer"
+  image_tag_mutability = "MUTABLE"
+}
+
+module "ecr_sklearnserver" {
+  source = "./modules/ecr"
+
+  name                 = "sklearnserver-1-9"
+  image_tag_mutability = "MUTABLE"
+}
+
+module "kind-iam" {
+  source = "./modules/kind-iam"
+
+  name                     = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}"
+  bucket_arn               = module.s3.arn
+  training_pipeline_name   = module.sagemaker.training_pipeline_name
+  model_package_group_name = module.sagemaker.model_package_group_name
+  cards_feature_group_arn  = module.sagemaker.cards_feature_group_arn
+}
+
+module "lambda" {
+  source = "./modules/lambda"
+
+  name               = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}"
+  bucket_name        = module.s3.name
+  bucket_arn         = module.s3.arn
+  data_pipeline_name = module.sagemaker.data_pipeline_name
+  data_pipeline_arn  = module.sagemaker.data_pipeline_arn
+  filter_prefix      = "dataset/raw/"
+  filter_suffix      = ".csv"
+  runtime            = "python3.13"
+  timeout            = 30
+}
 
 module "route53" {
   source = "./modules/route53"
 
   domain_name = var.domain_name
 
+}
+
+data "aws_caller_identity" "current" {}
+
+module "s3" {
+  source = "./modules/s3"
+
+  name       = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-${data.aws_caller_identity.current.account_id}"
+  versioning = "Enabled"
+}
+
+module "sagemaker" {
+  source = "./modules/sagemaker"
+
+  name                     = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}"
+  vpc_id                   = module.vpc.vpc_id
+  subnet_ids               = [module.vpc.private_subnet_1_id, module.vpc.private_subnet_2_id]
+  bucket_name              = module.s3.name
+  bucket_arn               = module.s3.arn
+  studio_user_profile_name = var.studio_user_profile_name
+  auth_mode                = "IAM"
 }
 
 module "vpc" {

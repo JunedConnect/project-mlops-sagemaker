@@ -9,22 +9,21 @@ aws_tags = {
 # EKS
 authentication_mode                         = "API"
 bootstrap_cluster_creator_admin_permissions = true
-cluster_version                             = "1.34"
+cluster_version                             = "1.37"
 endpoint_private_access                     = true
 endpoint_public_access                      = true
 upgrade_support_type                        = "STANDARD"
 node_group_name                             = "eks-infra-node"
-desired_size                                = 1
-max_size                                    = 1
-min_size                                    = 1
+desired_size                                = 3
+max_size                                    = 3
+min_size                                    = 3
 instance_disk_size                          = 50
 instance_types                              = ["t3.medium"]
 capacity_type                               = "SPOT"
 
 # Pod Identity
-cert_manager_namespace     = "cert-manager"
-external_dns_namespace     = "external-dns"
-external_secrets_namespace = "external-secrets"
+cert_manager_namespace = "cert-manager"
+external_dns_namespace = "external-dns"
 
 # Route53
 domain_name = "lab.juned.co.uk"

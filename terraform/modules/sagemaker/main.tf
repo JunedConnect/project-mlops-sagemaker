@@ -28,10 +28,10 @@ locals {
 }
 
 resource "aws_sagemaker_domain" "this" {
-  domain_name = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}"
-  auth_mode   = "IAM"
-  vpc_id      = module.vpc.vpc_id
-  subnet_ids  = [module.vpc.private_subnet_1_id, module.vpc.private_subnet_2_id]
+  domain_name = var.name
+  auth_mode   = var.auth_mode
+  vpc_id      = var.vpc_id
+  subnet_ids  = var.subnet_ids
 
   default_user_settings {
     execution_role    = aws_iam_role.sagemaker.arn
@@ -47,7 +47,7 @@ resource "aws_sagemaker_user_profile" "this" {
 }
 
 resource "aws_iam_role" "sagemaker" {
-  name               = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-sagemaker-role"
+  name               = "${var.name}-sagemaker-role"
   path               = "/"
   assume_role_policy = data.aws_iam_policy_document.assume_role_sagemaker.json
 }
@@ -71,17 +71,17 @@ resource "aws_iam_role_policy_attachment" "sagemaker_full_access" {
 data "aws_iam_policy_document" "s3_access" {
   statement {
     actions   = ["s3:ListBucket", "s3:GetBucketLocation", "s3:GetBucketAcl"]
-    resources = [aws_s3_bucket.this.arn]
+    resources = [var.bucket_arn]
   }
 
   statement {
     actions   = ["s3:GetObject", "s3:PutObject", "s3:PutObjectAcl", "s3:DeleteObject"]
-    resources = ["${aws_s3_bucket.this.arn}/*"]
+    resources = ["${var.bucket_arn}/*"]
   }
 }
 
 resource "aws_iam_role_policy" "s3_access" {
-  name   = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-s3-access"
+  name   = "${var.name}-s3-access"
   role   = aws_iam_role.sagemaker.id
   policy = data.aws_iam_policy_document.s3_access.json
 }
@@ -92,12 +92,12 @@ resource "aws_iam_role_policy_attachment" "feature_store_access" {
 }
 
 resource "aws_sagemaker_model_package_group" "this" {
-  model_package_group_name = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}"
+  model_package_group_name = var.name
 }
 
 resource "aws_sagemaker_pipeline" "data" {
-  pipeline_name         = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-data-pipeline"
-  pipeline_display_name = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-data-pipeline"
+  pipeline_name         = "${var.name}-data-pipeline"
+  pipeline_display_name = "${var.name}-data-pipeline"
   role_arn              = aws_iam_role.sagemaker.arn
 
   pipeline_definition = jsonencode({
@@ -115,8 +115,8 @@ resource "aws_sagemaker_pipeline" "data" {
 }
 
 resource "aws_sagemaker_pipeline" "training" {
-  pipeline_name         = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-training-pipeline"
-  pipeline_display_name = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-training-pipeline"
+  pipeline_name         = "${var.name}-training-pipeline"
+  pipeline_display_name = "${var.name}-training-pipeline"
   role_arn              = aws_iam_role.sagemaker.arn
 
   pipeline_definition = jsonencode({
@@ -134,8 +134,8 @@ resource "aws_sagemaker_pipeline" "training" {
 }
 
 resource "aws_sagemaker_pipeline" "drift_detection" {
-  pipeline_name         = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-drift-detection-pipeline"
-  pipeline_display_name = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-drift-detection-pipeline"
+  pipeline_name         = "${var.name}-drift-detection-pipeline"
+  pipeline_display_name = "${var.name}-drift-detection-pipeline"
   role_arn              = aws_iam_role.sagemaker.arn
 
   pipeline_definition = jsonencode({
@@ -153,7 +153,7 @@ resource "aws_sagemaker_pipeline" "drift_detection" {
 }
 
 resource "aws_sagemaker_feature_group" "transactions" {
-  feature_group_name             = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-transactions"
+  feature_group_name             = "${var.name}-transactions"
   record_identifier_feature_name = "trans_num"
   event_time_feature_name        = "event_time"
   role_arn                       = aws_iam_role.sagemaker.arn
@@ -194,13 +194,13 @@ resource "aws_sagemaker_feature_group" "transactions" {
 
   offline_store_config {
     s3_storage_config {
-      s3_uri = "s3://${aws_s3_bucket.this.id}/feature-store"
+      s3_uri = "s3://${var.bucket_name}/feature-store"
     }
   }
 }
 
 resource "aws_sagemaker_feature_group" "cards" {
-  feature_group_name             = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}-cards"
+  feature_group_name             = "${var.name}-cards"
   record_identifier_feature_name = "cc_num"
   event_time_feature_name        = "event_time"
   role_arn                       = aws_iam_role.sagemaker.arn
