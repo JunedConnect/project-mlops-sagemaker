@@ -1,4 +1,0 @@
-*
-!model/src/data/features.py
-!kubernetes/transformer/requirements.txt
-!kubernetes/transformer/transformer.py

@@ -1,7 +1,7 @@
 # Option: your own ServingRuntime instead of the Helm override
 
 **Current setup:** KServe's built-in sklearn runtime is pointed at our image with Helm
-(`--set kserve.servingruntime.sklearnserver.image/tag` in `install-kserve` in the Makefile),
+(`kind/helm-values/kserve-values.yml` and `eks/helm-values/kserve-values.yml`, used by `install-kserve` in the Makefile),
 and the model picks it automatically from `modelFormat: sklearn`.
 
 **The alternative:** write your own runtime as a YAML file and name it in `model.yml`.

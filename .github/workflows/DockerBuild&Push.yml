@@ -1,0 +1,69 @@
+name: Docker Build & Push
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Which image to build and push
+        required: true
+        type: choice
+        options:
+          - inference-ui
+          - fraud-transformer
+          - sklearnserver-1-9
+
+jobs:
+    docker-build:
+        runs-on: ubuntu-24.04
+        env:
+            IMAGE: ${{ inputs.image }}
+        permissions:
+            contents: read
+            security-events: write # for github/codeql-action/upload-sarif to upload SARIF results
+            id-token: write   # This is required for requesting the JWT
+
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v4
+
+            - name: Login to AWS
+              uses: aws-actions/configure-aws-credentials@v4
+              with:
+                role-to-assume: ${{ secrets.AWS_GITHUB_ROLE_ARN }}
+                role-session-name: github-actions-session
+                aws-region: eu-west-2
+
+            - name: Login to AWS ECR
+              uses: aws-actions/amazon-ecr-login@v2
+
+            - name: Build
+              run: |
+                case "$IMAGE" in
+                  inference-ui) docker build -t $IMAGE images/inference-ui ;;
+                  fraud-transformer) docker build -t $IMAGE -f images/transformer/Dockerfile . ;;
+                  sklearnserver-1-9) docker build -t $IMAGE images/sklearn-server ;;
+                esac
+
+            - name: Tagging image to ECR repository
+              run: |
+                docker tag $IMAGE ${{ secrets.ECR_REPOSITORY }}/$IMAGE:${{ github.sha }}
+                docker tag $IMAGE ${{ secrets.ECR_REPOSITORY }}/$IMAGE:latest
+
+            - name: Trivy Scan
+              uses: aquasecurity/trivy-action@master
+              with:
+                image-ref: ${{ inputs.image }}
+                severity: 'CRITICAL,HIGH'
+                format: 'sarif'
+                output: 'trivy-results-Docker.sarif'
+                exit-code: 0
+      
+            - name: Upload Trivy scan results to GitHub Security tab
+              uses: github/codeql-action/upload-sarif@v3
+              with:
+                sarif_file: 'trivy-results-Docker.sarif'
+                category: ${{ inputs.image }}
+                wait-for-processing: true
+
+            - name: Pushing docker image
+              run: docker push ${{ secrets.ECR_REPOSITORY }}/$IMAGE --all-tags
