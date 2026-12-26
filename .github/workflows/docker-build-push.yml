@@ -96,6 +96,6 @@ jobs:
                 git config user.name "github-actions"
                 git config user.email "github-actions@users.noreply.github.com"
                 git add kubernetes/eks
-                git commit -m "Deploy new $IMAGE image to EKS"
+                git commit -m "Deploy $IMAGE to EKS from commit ${GITHUB_SHA::7}"
                 git pull --rebase
                 git push
