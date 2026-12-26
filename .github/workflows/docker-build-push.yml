@@ -21,6 +21,7 @@ jobs:
         runs-on: ubuntu-24.04
         env:
             IMAGE: ${{ inputs.image }}
+            ECR_REPOSITORY: 677276074604.dkr.ecr.eu-west-2.amazonaws.com
         permissions:
             contents: write
             security-events: write # for github/codeql-action/upload-sarif to upload SARIF results
@@ -33,7 +34,7 @@ jobs:
             - name: Login to AWS
               uses: aws-actions/configure-aws-credentials@v4
               with:
-                role-to-assume: ${{ secrets.AWS_GITHUB_ROLE_ARN }}
+                role-to-assume: arn:aws:iam::677276074604:role/github-cicd-role
                 role-session-name: github-actions-session
                 aws-region: eu-west-2
 
@@ -52,8 +53,8 @@ jobs:
 
             - name: Tagging image to ECR repository
               run: |
-                docker tag $IMAGE ${{ secrets.ECR_REPOSITORY }}/$IMAGE:${{ github.sha }}
-                docker tag $IMAGE ${{ secrets.ECR_REPOSITORY }}/$IMAGE:latest
+                docker tag $IMAGE $ECR_REPOSITORY/$IMAGE:${{ github.sha }}
+                docker tag $IMAGE $ECR_REPOSITORY/$IMAGE:latest
 
             - name: Trivy Scan
               uses: aquasecurity/trivy-action@master
@@ -72,7 +73,7 @@ jobs:
                 wait-for-processing: true
 
             - name: Pushing docker image
-              run: docker push ${{ secrets.ECR_REPOSITORY }}/$IMAGE --all-tags
+              run: docker push $ECR_REPOSITORY/$IMAGE --all-tags
 
             - name: Update the image tag
               if: ${{ inputs.deploy }}

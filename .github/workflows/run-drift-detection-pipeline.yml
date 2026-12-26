@@ -20,7 +20,7 @@ jobs:
       - name: Login to AWS
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.AWS_GITHUB_ROLE_ARN }}
+          role-to-assume: arn:aws:iam::677276074604:role/github-cicd-role
           role-session-name: github-actions-session
           aws-region: eu-west-2
 
