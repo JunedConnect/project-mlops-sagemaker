@@ -87,3 +87,8 @@ variable "private_subnet_2_id" {
   description = "Private subnet 2 ID"
   type        = string
 }
+
+variable "github_role_arn" {
+  description = "ARN of the IAM role GitHub Actions uses"
+  type        = string
+}

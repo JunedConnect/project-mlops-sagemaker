@@ -7,12 +7,13 @@ module "eks" {
   private_subnet_2_id = module.vpc.private_subnet_2_id
 
   name                                        = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}"
-  authentication_mode                         = var.authentication_mode
-  bootstrap_cluster_creator_admin_permissions = var.bootstrap_cluster_creator_admin_permissions
-  cluster_version                             = var.cluster_version
-  endpoint_private_access                     = var.endpoint_private_access
-  endpoint_public_access                      = var.endpoint_public_access
+  authentication_mode                         = "API"
+  bootstrap_cluster_creator_admin_permissions = true
+  cluster_version                             = "1.37"
+  endpoint_private_access                     = true
+  endpoint_public_access                      = true
   upgrade_support_type                        = var.upgrade_support_type
+  github_role_arn                             = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/github-cicd-role"
 
   node_group_name    = var.node_group_name
   desired_size       = var.desired_size
@@ -32,8 +33,8 @@ module "podidentity" {
   cluster_name    = module.eks.eks_cluster_name
   route53_zone_id = module.route53.route53_zone_id
 
-  cert_manager_namespace = var.cert_manager_namespace
-  external_dns_namespace = var.external_dns_namespace
+  cert_manager_namespace = "cert-manager"
+  external_dns_namespace = "external-dns"
 
   model_namespace         = "model"
   knative_namespace       = "knative-serving"

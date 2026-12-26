@@ -8,31 +8,6 @@ variable "aws_tags" {
 
 #eks
 
-variable "authentication_mode" {
-  description = "The authentication mode for the EKS cluster"
-  type        = string
-}
-
-variable "bootstrap_cluster_creator_admin_permissions" {
-  description = "Whether to grant bootstrap cluster creator admin permissions"
-  type        = bool
-}
-
-variable "cluster_version" {
-  description = "EKS cluster version"
-  type        = string
-}
-
-variable "endpoint_private_access" {
-  description = "Whether the EKS cluster API server is reachable from private endpoints"
-  type        = bool
-}
-
-variable "endpoint_public_access" {
-  description = "Whether the EKS cluster API server is reachable from public endpoints"
-  type        = bool
-}
-
 variable "upgrade_support_type" {
   description = "The support type for the upgrade policy."
   type        = string
@@ -70,19 +45,6 @@ variable "instance_types" {
 
 variable "capacity_type" {
   description = "Type of capacity for the EKS node group"
-  type        = string
-}
-
-
-#podidentity
-
-variable "cert_manager_namespace" {
-  description = "The namespace for cert-manager"
-  type        = string
-}
-
-variable "external_dns_namespace" {
-  description = "The namespace for external-dns"
   type        = string
 }
 
