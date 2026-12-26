@@ -1,40 +1,45 @@
-# module "eks" {
-#   source = "./modules/eks"
+module "eks" {
+  source = "./modules/eks"
 
-#   public_subnet_1_id  = module.vpc.public_subnet_1_id
-#   public_subnet_2_id  = module.vpc.public_subnet_2_id
-#   private_subnet_1_id = module.vpc.private_subnet_1_id
-#   private_subnet_2_id = module.vpc.private_subnet_2_id
+  public_subnet_1_id  = module.vpc.public_subnet_1_id
+  public_subnet_2_id  = module.vpc.public_subnet_2_id
+  private_subnet_1_id = module.vpc.private_subnet_1_id
+  private_subnet_2_id = module.vpc.private_subnet_2_id
 
-#   name                                        = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}"
-#   authentication_mode                         = var.authentication_mode
-#   bootstrap_cluster_creator_admin_permissions = var.bootstrap_cluster_creator_admin_permissions
-#   cluster_version                             = var.cluster_version
-#   endpoint_private_access                     = var.endpoint_private_access
-#   endpoint_public_access                      = var.endpoint_public_access
-#   upgrade_support_type                        = var.upgrade_support_type
+  name                                        = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}"
+  authentication_mode                         = var.authentication_mode
+  bootstrap_cluster_creator_admin_permissions = var.bootstrap_cluster_creator_admin_permissions
+  cluster_version                             = var.cluster_version
+  endpoint_private_access                     = var.endpoint_private_access
+  endpoint_public_access                      = var.endpoint_public_access
+  upgrade_support_type                        = var.upgrade_support_type
 
-#   node_group_name    = var.node_group_name
-#   desired_size       = var.desired_size
-#   max_size           = var.max_size
-#   min_size           = var.min_size
-#   instance_disk_size = var.instance_disk_size
-#   instance_types     = var.instance_types
-#   capacity_type      = var.capacity_type
+  node_group_name    = var.node_group_name
+  desired_size       = var.desired_size
+  max_size           = var.max_size
+  min_size           = var.min_size
+  instance_disk_size = var.instance_disk_size
+  instance_types     = var.instance_types
+  capacity_type      = var.capacity_type
 
-# }
+}
 
-# module "podidentity" {
-#   source = "./modules/podidentity"
+module "podidentity" {
+  source = "./modules/podidentity"
 
-#   name = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}"
+  name = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}"
 
-#   cluster_name    = module.eks.eks_cluster_name
-#   route53_zone_id = module.route53.route53_zone_id
+  cluster_name    = module.eks.eks_cluster_name
+  route53_zone_id = module.route53.route53_zone_id
 
-#   cert_manager_namespace = var.cert_manager_namespace
-#   external_dns_namespace = var.external_dns_namespace
-# }
+  cert_manager_namespace = var.cert_manager_namespace
+  external_dns_namespace = var.external_dns_namespace
+
+  model_namespace         = "model"
+  bucket_arn              = module.s3.arn
+  training_pipeline_name  = module.sagemaker.training_pipeline_name
+  cards_feature_group_arn = module.sagemaker.cards_feature_group_arn
+}
 
 module "ecr_inference_ui" {
   source = "./modules/ecr"

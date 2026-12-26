@@ -22,3 +22,23 @@ variable "route53_zone_id" {
   description = "Route 53 hosted zone ID"
   type        = string
 }
+
+variable "model_namespace" {
+  description = "The namespace for the model"
+  type        = string
+}
+
+variable "bucket_arn" {
+  description = "ARN of the project S3 bucket"
+  type        = string
+}
+
+variable "training_pipeline_name" {
+  description = "Name of the training pipeline"
+  type        = string
+}
+
+variable "cards_feature_group_arn" {
+  description = "ARN of the cards feature group"
+  type        = string
+}
