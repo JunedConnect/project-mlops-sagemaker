@@ -28,7 +28,7 @@ To test that the checks notice drift, change a copy of the raw CSV by hand and s
 - Data drift: change the transactions, e.g. every amt x3.
 - Concept drift: change only is_fraud, e.g. move it to small payments.
 
-On kind, open a way in to the model first and keep it running:
+On kind, change MODEL_URL below, then open a way in to the model and keep it running:
     INGRESS_GATEWAY_SERVICE=$(kubectl get svc --namespace istio-system --selector="app=istio-ingressgateway" --output jsonpath='{.items[0].metadata.name}')
     kubectl port-forward --namespace istio-system svc/${INGRESS_GATEWAY_SERVICE} 8081:80
 
@@ -57,13 +57,14 @@ sys.path.append(str(Path(__file__).resolve().parent.parent / "data"))
 from clean import clean
 from features import FEATURES, LOOKBACK, add_card_features, add_transaction_features
 
-# The Istio ingress gateway. On EKS, replace localhost:8081 with the load balancer's address and leave MODEL_HOST as it is.
-MODEL_URL = "http://localhost:8081/v1/models/fraud-model:predict"
+# The Istio ingress gateway on EKS. The address only finds the load balancer, MODEL_HOST is what picks the model.
+# On kind, use http://localhost:8081 instead and leave the rest as it is.
+MODEL_URL = "http://fraud.lab.juned.co.uk/v1/models/fraud-model:predict"
 MODEL_HOST = "fraud-model.model.example.com"
 
 BUCKET = "mlops-sagemaker-dev-677276074604"
 DAYS = 7     # use whole weeks, or day_of_week shows up as drift
-WORKERS = 8  # requests sent at the same time
+WORKERS = 16  # requests sent at the same time
 
 # The logger writes to S3 in batches (batchInterval in model.yml), so the last logs land a little after the last request
 LOG_DELAY = timedelta(minutes=2)
