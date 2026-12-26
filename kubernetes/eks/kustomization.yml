@@ -23,6 +23,15 @@ patches:
         path: /spec/transformer/containers/0/env/0/value
         value: mlops-sagemaker-dev-cards
 
+  # The transformer needs more CPU than on kind to keep up with a load test
+  - target:
+      kind: InferenceService
+      name: fraud-model
+    patch: |-
+      - op: replace
+        path: /spec/transformer/containers/0/resources/limits/cpu
+        value: "1"
+
   # The model that's live on this cluster, "make deploy-eks" writes these values
   - target:
       kind: InferenceService

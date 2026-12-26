@@ -29,7 +29,7 @@ data:
           "gridPos": {
             "x": 0,
             "y": 0,
-            "w": 12,
+            "w": 16,
             "h": 8
           },
           "fieldConfig": {
@@ -52,21 +52,21 @@ data:
         },
         {
           "type": "stat",
-          "title": "Requests in the last 24h",
+          "title": "Requests in the chosen time range",
           "description": "Counted on the transformer, so each request is counted once.",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
           "gridPos": {
-            "x": 12,
+            "x": 16,
             "y": 0,
-            "w": 12,
+            "w": 8,
             "h": 8
           },
           "fieldConfig": {
             "defaults": {
-              "unit": "short",
+              "unit": "locale",
               "decimals": 0
             },
             "overrides": []
@@ -78,9 +78,16 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "sum(increase(request_predict_seconds_count{component=\"transformer\"}[24h]))"
+              "expr": "sum(increase(request_predict_seconds_count{component=\"transformer\"}[$__range]))",
+              "instant": true
             }
-          ]
+          ],
+          "options": {
+            "colorMode": "none",
+            "text": {
+              "valueSize": 64
+            }
+          }
         },
         {
           "type": "timeseries",
@@ -284,8 +291,8 @@ data:
         },
         {
           "type": "timeseries",
-          "title": "Model pods running",
-          "description": "Predictor pods ready to take requests. Goes up when there are more requests.",
+          "title": "Pods running",
+          "description": "Pods ready to take requests. Goes up when there are more requests.",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -293,7 +300,7 @@ data:
           "gridPos": {
             "x": 0,
             "y": 24,
-            "w": 12,
+            "w": 8,
             "h": 8
           },
           "fieldConfig": {
@@ -305,7 +312,38 @@ data:
                 "lineInterpolation": "stepAfter"
               }
             },
-            "overrides": []
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Model"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#338ced"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Transformer"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#e76624"
+                    }
+                  }
+                ]
+              }
+            ]
           },
           "targets": [
             {
@@ -315,59 +353,31 @@ data:
                 "uid": "prometheus"
               },
               "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"model\", deployment=~\"fraud-model-predictor-.*\"})",
-              "legendFormat": "pods"
-            }
-          ]
-        },
-        {
-          "type": "timeseries",
-          "title": "Transformer pods running",
-          "description": "Transformer pods ready to take requests. Goes up when there are more requests.",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "gridPos": {
-            "x": 12,
-            "y": 24,
-            "w": 12,
-            "h": 8
-          },
-          "fieldConfig": {
-            "defaults": {
-              "unit": "short",
-              "decimals": 0,
-              "min": 0,
-              "custom": {
-                "lineInterpolation": "stepAfter"
-              }
+              "legendFormat": "Model"
             },
-            "overrides": []
-          },
-          "targets": [
             {
-              "refId": "A",
+              "refId": "B",
               "datasource": {
                 "type": "prometheus",
                 "uid": "prometheus"
               },
               "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"model\", deployment=~\"fraud-model-transformer-.*\"})",
-              "legendFormat": "pods"
+              "legendFormat": "Transformer"
             }
           ]
         },
         {
           "type": "timeseries",
-          "title": "CPU used, out of each pod's limit",
-          "description": "At 100% the pod is slowed down.",
+          "title": "CPU used by the busiest pod",
+          "description": "Out of the pod's limit. At 100% the pod is slowed down.",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
           "gridPos": {
-            "x": 0,
-            "y": 32,
-            "w": 12,
+            "x": 8,
+            "y": 24,
+            "w": 8,
             "h": 8
           },
           "fieldConfig": {
@@ -375,7 +385,38 @@ data:
               "unit": "percentunit",
               "min": 0
             },
-            "overrides": []
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Model"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#338ced"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Transformer"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#e76624"
+                    }
+                  }
+                ]
+              }
+            ]
           },
           "targets": [
             {
@@ -384,23 +425,32 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"model\", container=\"kserve-container\"}[5m])) / sum by (pod) (kube_pod_container_resource_limits{namespace=\"model\", container=\"kserve-container\", resource=\"cpu\"})",
-              "legendFormat": "{{pod}}"
+              "expr": "max(sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"model\", pod=~\"fraud-model-predictor-.*\", container=\"kserve-container\"}[5m])) / sum by (pod) (kube_pod_container_resource_limits{namespace=\"model\", pod=~\"fraud-model-predictor-.*\", container=\"kserve-container\", resource=\"cpu\"}))",
+              "legendFormat": "Model"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "max(sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"model\", pod=~\"fraud-model-transformer-.*\", container=\"kserve-container\"}[5m])) / sum by (pod) (kube_pod_container_resource_limits{namespace=\"model\", pod=~\"fraud-model-transformer-.*\", container=\"kserve-container\", resource=\"cpu\"}))",
+              "legendFormat": "Transformer"
             }
           ]
         },
         {
           "type": "timeseries",
-          "title": "Memory used, out of each pod's limit",
-          "description": "At 100% the pod is killed and restarted.",
+          "title": "Memory used by the busiest pod",
+          "description": "Out of the pod's limit. At 100% the pod is killed and restarted.",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
           "gridPos": {
-            "x": 12,
-            "y": 32,
-            "w": 12,
+            "x": 16,
+            "y": 24,
+            "w": 8,
             "h": 8
           },
           "fieldConfig": {
@@ -408,7 +458,38 @@ data:
               "unit": "percentunit",
               "min": 0
             },
-            "overrides": []
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Model"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#338ced"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Transformer"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#e76624"
+                    }
+                  }
+                ]
+              }
+            ]
           },
           "targets": [
             {
@@ -417,8 +498,17 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "sum by (pod) (container_memory_working_set_bytes{namespace=\"model\", container=\"kserve-container\"}) / sum by (pod) (kube_pod_container_resource_limits{namespace=\"model\", container=\"kserve-container\", resource=\"memory\"})",
-              "legendFormat": "{{pod}}"
+              "expr": "max(sum by (pod) (container_memory_working_set_bytes{namespace=\"model\", pod=~\"fraud-model-predictor-.*\", container=\"kserve-container\"}) / sum by (pod) (kube_pod_container_resource_limits{namespace=\"model\", pod=~\"fraud-model-predictor-.*\", container=\"kserve-container\", resource=\"memory\"}))",
+              "legendFormat": "Model"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "max(sum by (pod) (container_memory_working_set_bytes{namespace=\"model\", pod=~\"fraud-model-transformer-.*\", container=\"kserve-container\"}) / sum by (pod) (kube_pod_container_resource_limits{namespace=\"model\", pod=~\"fraud-model-transformer-.*\", container=\"kserve-container\", resource=\"memory\"}))",
+              "legendFormat": "Transformer"
             }
           ]
         }
