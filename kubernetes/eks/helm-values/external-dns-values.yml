@@ -10,5 +10,4 @@ domainFilters:
 - lab.juned.co.uk # needed otherwise it will have the ability to create records for any domain
 
 sources:
-- istio-gateway # allows external-dns to read the addresses from the istio gateway resources
 - istio-virtualservice # allows external-dns to read the addresses from the istio virtual service resources
