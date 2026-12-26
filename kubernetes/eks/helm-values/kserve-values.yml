@@ -2,4 +2,4 @@ kserve:
   servingruntime:
     sklearnserver:
       image: 677276074604.dkr.ecr.eu-west-2.amazonaws.com/sklearnserver-1-9
-      tag: latest
+      tag: 7d1d37751c9260cff44691b48c6a21fcf6cb9631
