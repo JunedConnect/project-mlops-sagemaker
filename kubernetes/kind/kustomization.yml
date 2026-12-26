@@ -1,0 +1,58 @@
+resources:
+  - ../base
+  - inference-ui-service.yml
+
+images:
+  - name: inference-ui
+    newTag: local
+  - name: fraud-transformer
+    newTag: local
+
+patches:
+  # The Feature Store group for this environment
+  - target:
+      kind: InferenceService
+      name: fraud-model
+    patch: |-
+      - op: replace
+        path: /spec/transformer/containers/0/env/0/value
+        value: mlops-sagemaker-dev-cards
+
+  # The model that's live on this cluster, "make deploy-kind" writes these values
+  - target:
+      kind: InferenceService
+      name: fraud-model
+    patch: |-
+      - op: replace
+        path: /spec/predictor/model/storageUri
+        value: placeholder
+      - op: replace
+        path: /spec/predictor/logger/url
+        value: placeholder
+      - op: replace
+        path: /spec/predictor/logger/storage/path
+        value: placeholder
+      - op: replace
+        path: /spec/transformer/containers/0/env/1/value
+        value: placeholder
+
+  # Gives the model the AWS keys from .env, "make aws-secret-kind" creates the secret
+  - target:
+      kind: ServiceAccount
+      name: storage
+    patch: |-
+      - op: add
+        path: /secrets
+        value:
+          - name: aws-credentials
+
+  # Gives the transformer the same keys
+  - target:
+      kind: InferenceService
+      name: fraud-model
+    patch: |-
+      - op: add
+        path: /spec/transformer/containers/0/envFrom
+        value:
+          - secretRef:
+              name: aws-credentials

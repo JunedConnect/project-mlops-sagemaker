@@ -1,0 +1,42 @@
+resources:
+  - ../base
+  - clusterissuer.yml
+  - certificate.yml
+  - istio.yml
+  - inference-ui-service.yml
+
+images:
+  - name: inference-ui
+    newName: 677276074604.dkr.ecr.eu-west-2.amazonaws.com/inference-ui
+    newTag: latest
+  - name: fraud-transformer
+    newName: 677276074604.dkr.ecr.eu-west-2.amazonaws.com/fraud-transformer
+    newTag: latest
+
+patches:
+  # The Feature Store group for this environment
+  - target:
+      kind: InferenceService
+      name: fraud-model
+    patch: |-
+      - op: replace
+        path: /spec/transformer/containers/0/env/0/value
+        value: mlops-sagemaker-dev-cards
+
+  # The model that's live on this cluster, "make deploy-eks" writes these values
+  - target:
+      kind: InferenceService
+      name: fraud-model
+    patch: |-
+      - op: replace
+        path: /spec/predictor/model/storageUri
+        value: placeholder
+      - op: replace
+        path: /spec/predictor/logger/url
+        value: placeholder
+      - op: replace
+        path: /spec/predictor/logger/storage/path
+        value: placeholder
+      - op: replace
+        path: /spec/transformer/containers/0/env/1/value
+        value: placeholder

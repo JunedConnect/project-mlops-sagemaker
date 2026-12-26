@@ -1,0 +1,3 @@
+prometheus:
+  prometheusSpec:
+    podMonitorSelectorNilUsesHelmValues: false # this will allow all PodMonitors to be selected

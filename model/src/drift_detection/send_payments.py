@@ -57,7 +57,7 @@ sys.path.append(str(Path(__file__).resolve().parent.parent / "data"))
 from clean import clean
 from features import FEATURES, LOOKBACK, add_card_features, add_transaction_features
 
-# The Istio ingress gateway. On EKS, put your own domain in both.
+# The Istio ingress gateway. On EKS, replace localhost:8081 with the load balancer's address and leave MODEL_HOST as it is.
 MODEL_URL = "http://localhost:8081/v1/models/fraud-model:predict"
 MODEL_HOST = "fraud-model.model.example.com"
 

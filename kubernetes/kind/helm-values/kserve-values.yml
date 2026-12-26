@@ -1,0 +1,5 @@
+kserve:
+  servingruntime:
+    sklearnserver:
+      image: sklearnserver-1-9
+      tag: local

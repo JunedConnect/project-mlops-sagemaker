@@ -1,0 +1,94 @@
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: public
+  namespace: istio-system
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port:
+        number: 443
+        name: https
+        protocol: HTTPS
+      hosts:
+        - "*.lab.juned.co.uk"
+      tls:
+        mode: SIMPLE
+        credentialName: lab-certificate # the secretName in certificate.yml
+
+---
+
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: inference-ui
+  namespace: inference-ui
+spec:
+  hosts:
+    - fraud.lab.juned.co.uk
+  gateways:
+    - istio-system/public # namespace/name of the Gateway above
+  http:
+    - route:
+        - destination:
+            host: inference-ui
+            port:
+              number: 80
+
+---
+
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: grafana
+  namespace: monitor
+spec:
+  hosts:
+    - grafana.lab.juned.co.uk
+  gateways:
+    - istio-system/public
+  http:
+    - route:
+        - destination:
+            host: prom-graf-grafana
+            port:
+              number: 80
+
+---
+
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: prometheus
+  namespace: monitor
+spec:
+  hosts:
+    - prometheus.lab.juned.co.uk
+  gateways:
+    - istio-system/public
+  http:
+    - route:
+        - destination:
+            host: prom-graf-kube-prometheus-prometheus
+            port:
+              number: 9090
+
+---
+
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: alertmanager
+  namespace: monitor
+spec:
+  hosts:
+    - alertmanager.lab.juned.co.uk
+  gateways:
+    - istio-system/public
+  http:
+    - route:
+        - destination:
+            host: prom-graf-kube-prometheus-alertmanager
+            port:
+              number: 9093

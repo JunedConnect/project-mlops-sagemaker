@@ -1,0 +1,5 @@
+resources:
+  - model.yml
+  - inference-ui.yml
+  - monitoring.yml
+  - dashboard.yml
