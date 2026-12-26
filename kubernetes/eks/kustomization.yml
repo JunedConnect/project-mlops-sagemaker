@@ -8,7 +8,7 @@ resources:
 images:
   - name: inference-ui
     newName: 677276074604.dkr.ecr.eu-west-2.amazonaws.com/inference-ui
-    newTag: 7d1d37751c9260cff44691b48c6a21fcf6cb9631
+    newTag: 51d1ae284cb2480ec845839b43dcbb603e14f9aa
   - name: fraud-transformer
     newName: 677276074604.dkr.ecr.eu-west-2.amazonaws.com/fraud-transformer
     newTag: 7d1d37751c9260cff44691b48c6a21fcf6cb9631
