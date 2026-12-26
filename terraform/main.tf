@@ -36,6 +36,7 @@ module "podidentity" {
   external_dns_namespace = var.external_dns_namespace
 
   model_namespace         = "model"
+  knative_namespace       = "knative-serving"
   bucket_arn              = module.s3.arn
   training_pipeline_name  = module.sagemaker.training_pipeline_name
   cards_feature_group_arn = module.sagemaker.cards_feature_group_arn

@@ -35,6 +35,12 @@ To see what a cluster would get without applying it: `kubectl kustomize kind/` o
 - [sklearn server source code (v0.22.0-rc1)](https://github.com/kserve/kserve/tree/v0.22.0-rc1/python/sklearnserver)
 - [ServingRuntime](https://kserve.github.io/website/docs/concepts/resources/servingruntime)
 
+### Image access on EKS (`terraform/modules/podidentity/main.tf`)
+
+Knative's controller looks up the model and transformer images in ECR before it starts them, so it needs its own role to read from ECR. Without it, the model fails with `failed to resolve image to digest`.
+
+- [Tag resolution (Knative 1.21)](https://github.com/knative/docs/blob/release-1.21/docs/versioned/serving/tag-resolution.md)
+
 ### Model storage (`base/model.yml`)
 
 - [Storage overview](https://kserve.github.io/website/docs/model-serving/storage/overview)

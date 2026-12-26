@@ -42,3 +42,8 @@ variable "cards_feature_group_arn" {
   description = "ARN of the cards feature group"
   type        = string
 }
+
+variable "knative_namespace" {
+  description = "The namespace for Knative Serving"
+  type        = string
+}
