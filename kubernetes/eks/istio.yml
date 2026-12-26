@@ -8,6 +8,14 @@ spec:
     istio: ingressgateway
   servers:
     - port:
+        number: 80
+        name: http
+        protocol: HTTP
+      hosts:
+        - "*.lab.juned.co.uk"
+      tls:
+        httpsRedirect: true # sends http:// to https://
+    - port:
         number: 443
         name: https
         protocol: HTTPS

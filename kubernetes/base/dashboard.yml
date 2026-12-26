@@ -281,6 +281,146 @@ data:
               "legendFormat": "p99"
             }
           ]
+        },
+        {
+          "type": "timeseries",
+          "title": "Model pods running",
+          "description": "Predictor pods ready to take requests. Goes up when there are more requests.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 24,
+            "w": 12,
+            "h": 8
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "min": 0,
+              "custom": {
+                "lineInterpolation": "stepAfter"
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"model\", deployment=~\"fraud-model-predictor-.*\"})",
+              "legendFormat": "pods"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "Transformer pods running",
+          "description": "Transformer pods ready to take requests. Goes up when there are more requests.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 24,
+            "w": 12,
+            "h": 8
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "min": 0,
+              "custom": {
+                "lineInterpolation": "stepAfter"
+              }
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"model\", deployment=~\"fraud-model-transformer-.*\"})",
+              "legendFormat": "pods"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "CPU used, out of each pod's limit",
+          "description": "At 100% the pod is slowed down.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 32,
+            "w": 12,
+            "h": 8
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"model\", container=\"kserve-container\"}[5m])) / sum by (pod) (kube_pod_container_resource_limits{namespace=\"model\", container=\"kserve-container\", resource=\"cpu\"})",
+              "legendFormat": "{{pod}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "Memory used, out of each pod's limit",
+          "description": "At 100% the pod is killed and restarted.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 32,
+            "w": 12,
+            "h": 8
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (pod) (container_memory_working_set_bytes{namespace=\"model\", container=\"kserve-container\"}) / sum by (pod) (kube_pod_container_resource_limits{namespace=\"model\", container=\"kserve-container\", resource=\"memory\"})",
+              "legendFormat": "{{pod}}"
+            }
+          ]
         }
       ]
     }

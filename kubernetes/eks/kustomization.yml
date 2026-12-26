@@ -30,13 +30,13 @@ patches:
     patch: |-
       - op: replace
         path: /spec/predictor/model/storageUri
-        value: placeholder
+        value: s3://mlops-sagemaker-dev-677276074604/pipelines/mlops-sagemaker-dev-training-pipeline/runs/l2hjaqr8xi30/model/pipelines-l2hjaqr8xi30-Train-lChNZeN8nF/output/model.tar.gz
       - op: replace
         path: /spec/predictor/logger/url
-        value: placeholder
+        value: s3://mlops-sagemaker-dev-677276074604/logs
       - op: replace
         path: /spec/predictor/logger/storage/path
-        value: placeholder
+        value: v4
       - op: replace
         path: /spec/transformer/containers/0/env/1/value
-        value: placeholder
+        value: "0.23210462717917152"
