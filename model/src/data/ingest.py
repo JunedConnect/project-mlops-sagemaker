@@ -30,7 +30,7 @@ Run from the model/ folder (this writes to AWS):
         --region eu-west-2 \
         --transactions-group mlops-sagemaker-dev-transactions \
         --cards-group mlops-sagemaker-dev-cards \
-        --sample-cards 0 --workers 32
+        --workers 32
 """
 
 import argparse
@@ -172,20 +172,12 @@ def main():
     parser.add_argument("--region", required=True)
     parser.add_argument("--transactions-group", required=True)
     parser.add_argument("--cards-group", required=True)
-    parser.add_argument("--sample-cards", type=int, required=True,
-                        help="Only use this many cards, the same ones in every file (0 = all). Handy for a quick test.")
     parser.add_argument("--workers", type=int, required=True,
                         help="How many records to send at the same time.")
     args = parser.parse_args()
 
     start = time.time()
     new = pd.read_parquet(args.input)
-    if args.sample_cards:
-        # Keep whole cards, not random rows, so each card keeps its full history.
-        # Take the lowest card numbers rather than a random pick, so every file
-        # keeps the SAME cards and their history carries over from file to file.
-        keep = new["cc_num"].drop_duplicates().nsmallest(args.sample_cards)
-        new = new[new["cc_num"].isin(keep)]
     print(f"Read {len(new):,} clean transactions")
 
     history = read_history(args.offline_store, args.region,

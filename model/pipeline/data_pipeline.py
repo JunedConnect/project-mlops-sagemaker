@@ -63,7 +63,6 @@ INSTANCE_COUNT = 1
 JOB_PREFIX = "fraud-data"
 
 # Ingest
-SAMPLE_CARDS = 0
 INGEST_WORKERS = 128
 
 MODEL_DIR = Path(__file__).resolve().parents[1]
@@ -127,7 +126,6 @@ def build_pipeline() -> Pipeline:
                    "--region", REGION,
                    "--transactions-group", TRANSACTIONS_GROUP,
                    "--cards-group", CARDS_GROUP,
-                   "--sample-cards", str(SAMPLE_CARDS),
                    "--workers", str(INGEST_WORKERS)]))
 
     return Pipeline(name=PIPELINE_NAME, parameters=[file_name], steps=[clean, ingest],
