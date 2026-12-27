@@ -11,9 +11,6 @@ elif [ "$NAME" = "fraud-transformer" ]; then
   kubectl patch inferenceservice fraud-model -n model --type json \
     --patch '[{"op": "replace", "path": "/spec/transformer/containers/0/image", "value": "'$IMAGE'"}]'
 elif [ "$NAME" = "sklearnserver-1-9" ]; then
-  helm upgrade kserve-runtime-configs oci://ghcr.io/kserve/charts/kserve-runtime-configs \
-    --version v0.22.0-rc1 \
-    --namespace kserve \
-    --reuse-values \
-    --set kserve.servingruntime.sklearnserver.tag=$TAG
+  kubectl patch clusterservingruntime kserve-sklearnserver --type json \
+    --patch '[{"op": "replace", "path": "/spec/containers/0/image", "value": "'$IMAGE'"}]'
 fi

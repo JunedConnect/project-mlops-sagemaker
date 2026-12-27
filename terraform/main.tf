@@ -8,12 +8,13 @@ module "eks" {
 
   name                                        = "${var.aws_tags["Project"]}-${var.aws_tags["Environment"]}"
   authentication_mode                         = "API"
-  bootstrap_cluster_creator_admin_permissions = true
+  bootstrap_cluster_creator_admin_permissions = false
   cluster_version                             = "1.37"
   endpoint_private_access                     = true
   endpoint_public_access                      = true
   upgrade_support_type                        = var.upgrade_support_type
-  github_role_arn                             = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/github-cicd-role"
+  admin_user_arn                              = var.admin_user_arn
+  github_role_arn                             = var.github_role_arn
 
   node_group_name    = var.node_group_name
   desired_size       = var.desired_size

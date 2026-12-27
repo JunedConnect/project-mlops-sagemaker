@@ -15,6 +15,8 @@ min_size             = 3
 instance_disk_size   = 50
 instance_types       = ["t3.medium"]
 capacity_type        = "SPOT"
+admin_user_arn       = "arn:aws:iam::677276074604:user/Juned_non-root"
+github_role_arn      = "arn:aws:iam::677276074604:role/github-cicd-role"
 
 # Route53
 domain_name = "lab.juned.co.uk"

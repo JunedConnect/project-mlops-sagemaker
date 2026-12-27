@@ -46,51 +46,6 @@ resource "aws_sagemaker_user_profile" "this" {
   user_profile_name = var.studio_user_profile_name
 }
 
-resource "aws_iam_role" "sagemaker" {
-  name               = "${var.name}-sagemaker-role"
-  path               = "/"
-  assume_role_policy = data.aws_iam_policy_document.assume_role_sagemaker.json
-}
-
-data "aws_iam_policy_document" "assume_role_sagemaker" {
-  statement {
-    actions = ["sts:AssumeRole"]
-
-    principals {
-      type        = "Service"
-      identifiers = ["sagemaker.amazonaws.com"]
-    }
-  }
-}
-
-resource "aws_iam_role_policy_attachment" "sagemaker_full_access" {
-  role       = aws_iam_role.sagemaker.name
-  policy_arn = "arn:aws:iam::aws:policy/AmazonSageMakerFullAccess"
-}
-
-data "aws_iam_policy_document" "s3_access" {
-  statement {
-    actions   = ["s3:ListBucket", "s3:GetBucketLocation", "s3:GetBucketAcl"]
-    resources = [var.bucket_arn]
-  }
-
-  statement {
-    actions   = ["s3:GetObject", "s3:PutObject", "s3:PutObjectAcl", "s3:DeleteObject"]
-    resources = ["${var.bucket_arn}/*"]
-  }
-}
-
-resource "aws_iam_role_policy" "s3_access" {
-  name   = "${var.name}-s3-access"
-  role   = aws_iam_role.sagemaker.id
-  policy = data.aws_iam_policy_document.s3_access.json
-}
-
-resource "aws_iam_role_policy_attachment" "feature_store_access" {
-  role       = aws_iam_role.sagemaker.name
-  policy_arn = "arn:aws:iam::aws:policy/AmazonSageMakerFeatureStoreAccess"
-}
-
 resource "aws_sagemaker_model_package_group" "this" {
   model_package_group_name = var.name
 }

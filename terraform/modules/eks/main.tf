@@ -34,19 +34,25 @@ resource "aws_eks_cluster" "this" {
 
 }
 
-resource "aws_eks_access_entry" "github" {
+resource "aws_eks_access_entry" "admin" {
   cluster_name  = aws_eks_cluster.this.name
-  principal_arn = var.github_role_arn
+  principal_arn = var.admin_user_arn
 }
 
-resource "aws_eks_access_policy_association" "github" {
+resource "aws_eks_access_policy_association" "admin" {
   cluster_name  = aws_eks_cluster.this.name
-  principal_arn = aws_eks_access_entry.github.principal_arn
+  principal_arn = aws_eks_access_entry.admin.principal_arn
   policy_arn    = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
 
   access_scope {
     type = "cluster"
   }
+}
+
+resource "aws_eks_access_entry" "github" {
+  cluster_name      = aws_eks_cluster.this.name
+  principal_arn     = var.github_role_arn
+  kubernetes_groups = ["github-deploy"]
 }
 
 resource "aws_eks_addon" "metrics-server" {

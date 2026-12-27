@@ -15,7 +15,6 @@ REGION = eu-west-2
 MODEL_GROUP = mlops-sagemaker-dev
 MODEL_STAGE = Development
 
-# KSERVE_VERSION is also in .github/scripts/deploy-image.sh
 KSERVE_VERSION = v0.22.0-rc1
 KUBE_PROMETHEUS_STACK_VERSION = 96.9.3
 CERT_MANAGER_VERSION = v1.22.0

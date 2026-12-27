@@ -4,6 +4,7 @@ resources:
   - certificate.yml
   - istio.yml
   - inference-ui-service.yml
+  - github-access.yml
 
 images:
   - name: inference-ui

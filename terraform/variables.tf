@@ -48,6 +48,16 @@ variable "capacity_type" {
   type        = string
 }
 
+variable "admin_user_arn" {
+  description = "ARN of the IAM user with full access to the cluster"
+  type        = string
+}
+
+variable "github_role_arn" {
+  description = "ARN of the IAM role GitHub Actions uses"
+  type        = string
+}
+
 
 #route53
 
