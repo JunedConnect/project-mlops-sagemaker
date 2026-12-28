@@ -1,0 +1,4 @@
+*
+!model/src/data/features.py
+!docker-images/transformer/requirements.txt
+!docker-images/transformer/transformer.py

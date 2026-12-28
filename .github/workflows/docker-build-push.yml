@@ -44,11 +44,11 @@ jobs:
             - name: Build
               run: |
                 if [ "$IMAGE" = "inference-ui" ]; then
-                  docker build -t $IMAGE images/inference-ui
+                  docker build -t $IMAGE docker-images/inference-ui
                 elif [ "$IMAGE" = "fraud-transformer" ]; then
-                  docker build -t $IMAGE -f images/transformer/Dockerfile .
+                  docker build -t $IMAGE -f docker-images/transformer/Dockerfile .
                 elif [ "$IMAGE" = "sklearnserver-1-9" ]; then
-                  docker build -t $IMAGE images/sklearn-server
+                  docker build -t $IMAGE docker-images/sklearn-server
                 fi
 
             - name: Tagging image to ECR repository

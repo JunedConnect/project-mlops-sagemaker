@@ -13,7 +13,7 @@
   - `helm-values/prom-graf-values.yml` - settings for the Prometheus and Grafana chart
   - `kind/kind-config.yaml` - kind cluster with localhost ports for the UI and monitoring
 
-The images are in [`images/`](../images):
+The images are in [`docker-images/`](../docker-images):
 
 - `sklearn-server/` - model server image, KServe's sklearn server with scikit-learn 1.9
 - `transformer/` - looks up cards in the online Feature Store and applies the fraud cut-off
@@ -28,7 +28,7 @@ To see what a cluster would get without applying it: `kubectl kustomize kind/` o
 - [Dependencies for Knative mode](https://kserve.github.io/website/docs/install/dependencies#knative-mode-dependencies)
 - [Installing KServe with Helm](https://kserve.github.io/website/docs/install/kserve-install)
 
-### Model server (`images/sklearn-server/`)
+### Model server (`docker-images/sklearn-server/`)
 
 - [Model serving frameworks](https://kserve.github.io/website/docs/model-serving/predictive-inference/frameworks/overview)
 - [Scikit-learn models](https://kserve.github.io/website/docs/model-serving/predictive-inference/frameworks/sklearn)
@@ -46,7 +46,7 @@ Knative's controller looks up the model and transformer images in ECR before it 
 - [Storage overview](https://kserve.github.io/website/docs/model-serving/storage/overview)
 - [S3](https://kserve.github.io/website/docs/model-serving/storage/providers/s3)
 
-### Transformer (`images/transformer/`)
+### Transformer (`docker-images/transformer/`)
 
 - [Custom transformer](https://kserve.github.io/website/docs/model-serving/predictive-inference/transformers/custom-transformer)
 - [Feature store example with Feast](https://kserve.github.io/website/docs/model-serving/predictive-inference/transformers/feast-feature-store)

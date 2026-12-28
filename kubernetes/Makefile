@@ -41,7 +41,7 @@ install-dependencies-%: use-%
 	curl -fsSL https://github.com/kserve/kserve/releases/download/$(KSERVE_VERSION)/kserve-knative-mode-dependency-install.sh | bash
 
 # https://kserve.github.io/website/docs/install/kserve-install
-# The sklearn server uses our own image (images/sklearn-server/Dockerfile), named in helm-values/kserve-values.yml
+# The sklearn server uses our own image (docker-images/sklearn-server/Dockerfile), named in helm-values/kserve-values.yml
 install-kserve-%: use-%
 	helm install kserve-crd oci://ghcr.io/kserve/charts/kserve-crd \
 		--version $(KSERVE_VERSION) \
@@ -112,9 +112,9 @@ delete-kind:
 
 # Deletes the running pods at the end, so they come back with the new images
 build-images-kind: use-kind
-	docker build -t sklearnserver-1-9:local ../images/sklearn-server/
-	docker build -t fraud-transformer:local -f ../images/transformer/Dockerfile ..
-	docker build -t inference-ui:local ../images/inference-ui/
+	docker build -t sklearnserver-1-9:local ../docker-images/sklearn-server/
+	docker build -t fraud-transformer:local -f ../docker-images/transformer/Dockerfile ..
+	docker build -t inference-ui:local ../docker-images/inference-ui/
 	kind load docker-image sklearnserver-1-9:local --name $(CLUSTER)
 	kind load docker-image fraud-transformer:local --name $(CLUSTER)
 	kind load docker-image inference-ui:local --name $(CLUSTER)
