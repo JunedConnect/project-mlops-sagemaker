@@ -7,7 +7,7 @@
   - `monitoring.yml` - PodMonitor so Prometheus collects the model's metrics
   - `dashboard.yml` - Grafana dashboard for the model, loaded by Grafana automatically
 - `kind/` and `eks/` - only what's different on that cluster
-  - `kustomization.yml` - starts from `base/` and adds what's different on that cluster, including the live model (written by `make deploy-kind` or `make deploy-eks`)
+  - `kustomization.yml` - starts from `base/` and adds what's different on that cluster, including the live model (written by `make deploy-kind` or `make deploy-eks`, and by the `deploy-model-eks` workflow for EKS)
   - `inference-ui-service.yml` - the UI's Service, a localhost port on kind and internal only on EKS
   - `helm-values/kserve-values.yml` - which model server image KServe uses
   - `helm-values/prom-graf-values.yml` - settings for the Prometheus and Grafana chart

@@ -33,7 +33,7 @@ patches:
         path: /spec/transformer/containers/0/resources/limits/cpu
         value: "1"
 
-  # The model that's live on this cluster, "make deploy-eks" writes these values
+  # The model that's live on this cluster, "make deploy-eks" and the deploy-model-eks workflow write these values
   - target:
       kind: InferenceService
       name: fraud-model

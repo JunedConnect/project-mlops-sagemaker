@@ -1,0 +1,105 @@
+name: promote-model-sagemaker
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Promote the Development model, or roll back to the previous Production model
+        required: true
+        type: choice
+        default: promote
+        options:
+          - promote
+          - rollback
+
+env:
+  MODEL_GROUP: mlops-sagemaker-dev
+  MODEL_GROUP_ARN: arn:aws:sagemaker:eu-west-2:677276074604:model-package/mlops-sagemaker-dev
+
+jobs:
+  check-model:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+    outputs:
+      version: ${{ steps.find.outputs.version }}
+
+    steps:
+      - name: Login to AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::677276074604:role/github-cicd-role
+          role-session-name: github-actions-session
+          aws-region: eu-west-2
+
+      - name: Find the model
+        id: find
+        run: |
+          if [ "${{ inputs.action }}" = "promote" ]; then
+            STAGE=Development
+            STATUS=Active
+          elif [ "${{ inputs.action }}" = "rollback" ]; then
+            STAGE=Production
+            STATUS=Archived
+          fi
+          VERSION=$(aws sagemaker search --resource ModelPackage --sort-by LastModifiedTime --sort-order Descending \
+            --search-expression '{"Filters": [{"Name": "ModelPackageGroupName", "Operator": "Equals", "Value": "'$MODEL_GROUP'"}, {"Name": "ModelLifeCycle.Stage", "Operator": "Equals", "Value": "'$STAGE'"}, {"Name": "ModelLifeCycle.StageStatus", "Operator": "Equals", "Value": "'$STATUS'"}]}' \
+            --query 'Results[0].ModelPackage.ModelPackageVersion' --output text)
+          if [ "$VERSION" = None ]; then echo "No $STATUS model in $STAGE"; exit 1; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Show what will change
+        env:
+          VERSION: ${{ steps.find.outputs.version }}
+        run: |
+          MODEL_ARN=$MODEL_GROUP_ARN/$VERSION
+          EVALUATION=$(aws sagemaker describe-model-package --model-package-name $MODEL_ARN \
+            --query 'ModelMetrics.ModelQuality.Statistics.S3Uri' --output text)
+          aws s3 cp $EVALUATION $RUNNER_TEMP/evaluation.json
+          SCORES=$(jq -r '.binary_classification_metrics | "PR-AUC \(.pr_auc.value * 1000 | round / 1000), precision \(.precision.value * 1000 | round / 10)%, recall \(.recall.value * 1000 | round / 10)%"' $RUNNER_TEMP/evaluation.json)
+          CURRENT=$(aws sagemaker search --resource ModelPackage \
+            --search-expression '{"Filters": [{"Name": "ModelPackageGroupName", "Operator": "Equals", "Value": "'$MODEL_GROUP'"}, {"Name": "ModelLifeCycle.Stage", "Operator": "Equals", "Value": "Production"}, {"Name": "ModelLifeCycle.StageStatus", "Operator": "Equals", "Value": "Active"}]}' \
+            --query 'Results[].ModelPackage.ModelPackageVersion' --output text)
+          {
+            echo "### ${{ inputs.action }}: move version $VERSION to Production"
+            echo "- **Scores:** $SCORES"
+            echo "- **Version it replaces:** ${CURRENT:-none}"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  promote-model:
+    needs: check-model
+    runs-on: ubuntu-24.04
+    environment: production
+    permissions:
+      id-token: write
+    env:
+      VERSION: ${{ needs.check-model.outputs.version }}
+
+    steps:
+      - name: Login to AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::677276074604:role/github-cicd-role
+          role-session-name: github-actions-session
+          aws-region: eu-west-2
+
+      - name: Update the current Production model
+        run: |
+          if [ "${{ inputs.action }}" = "promote" ]; then
+            STATUS=Archived
+          elif [ "${{ inputs.action }}" = "rollback" ]; then
+            STATUS=Rejected
+          fi
+          CURRENT=$(aws sagemaker search --resource ModelPackage \
+            --search-expression '{"Filters": [{"Name": "ModelPackageGroupName", "Operator": "Equals", "Value": "'$MODEL_GROUP'"}, {"Name": "ModelLifeCycle.Stage", "Operator": "Equals", "Value": "Production"}, {"Name": "ModelLifeCycle.StageStatus", "Operator": "Equals", "Value": "Active"}]}' \
+            --query 'Results[].ModelPackage.ModelPackageArn' --output text)
+          for OLD_ARN in $CURRENT; do
+            aws sagemaker update-model-package --model-package-arn $OLD_ARN \
+              --model-life-cycle "Stage=Production,StageStatus=$STATUS,StageDescription=Replaced by version $VERSION"
+          done
+
+      - name: Move the model to Production
+        run: |
+          aws sagemaker update-model-package --model-package-arn $MODEL_GROUP_ARN/$VERSION \
+            --model-life-cycle "Stage=Production,StageStatus=Active,StageDescription=Moved to Production"
+          echo "Version $VERSION is now in Production. Run deploy-model-eks to put it on EKS." >> "$GITHUB_STEP_SUMMARY"

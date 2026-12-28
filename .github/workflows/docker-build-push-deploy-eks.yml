@@ -1,4 +1,4 @@
-name: docker-build-push
+name: docker-build-push-deploy-eks
 
 on:
   workflow_dispatch:
@@ -88,7 +88,16 @@ jobs:
               if: ${{ inputs.deploy }}
               run: |
                 aws eks update-kubeconfig --name mlops-sagemaker-dev --region eu-west-2
-                .github/scripts/deploy-image.sh $IMAGE ${{ github.sha }}
+                NEW_IMAGE=$ECR_REPOSITORY/$IMAGE:${{ github.sha }}
+                if [ "$IMAGE" = "inference-ui" ]; then
+                  kubectl set image deployment/inference-ui inference-ui=$NEW_IMAGE -n inference-ui
+                elif [ "$IMAGE" = "fraud-transformer" ]; then
+                  kubectl patch inferenceservice fraud-model -n model --type json \
+                    --patch '[{"op": "replace", "path": "/spec/transformer/containers/0/image", "value": "'$NEW_IMAGE'"}]'
+                elif [ "$IMAGE" = "sklearnserver-1-9" ]; then
+                  kubectl patch clusterservingruntime kserve-sklearnserver --type json \
+                    --patch '[{"op": "replace", "path": "/spec/containers/0/image", "value": "'$NEW_IMAGE'"}]'
+                fi
 
             - name: Commit what was deployed
               if: ${{ inputs.deploy }}

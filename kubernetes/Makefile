@@ -2,8 +2,8 @@
 #
 #   make kind          creates the kind cluster and deploys everything
 #   make eks           sets up the EKS cluster that Terraform made
-#   make deploy-kind   deploys the newest model and the UI on kind
-#   make deploy-eks    deploys the newest model and the UI on EKS
+#   make deploy-kind   deploys the model from MODEL_STAGE and the UI on kind
+#   make deploy-eks    deploys the model from MODEL_STAGE and the UI on EKS
 #   make destroy-eks   removes everything from EKS, run it before Terraform deletes the cluster
 #
 # One step on its own works too, e.g. make install-monitoring-kind
@@ -13,7 +13,7 @@ EKS_CLUSTER = mlops-sagemaker-dev
 REGION = eu-west-2
 
 MODEL_GROUP = mlops-sagemaker-dev
-MODEL_STAGE = Development
+MODEL_STAGE = Production
 
 KSERVE_VERSION = v0.22.0-rc1
 KUBE_PROMETHEUS_STACK_VERSION = 96.9.3
