@@ -7,10 +7,14 @@ on:
         description: Deploy the model that is in this stage
         required: true
         type: choice
-        default: Production
         options:
           - Development
           - Production
+  workflow_call:
+    inputs:
+      stage:
+        required: true
+        type: string
 
 jobs:
   deploy-model:

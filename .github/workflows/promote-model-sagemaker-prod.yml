@@ -1,10 +1,10 @@
-name: promote-model-sagemaker
+name: promote-model-sagemaker-prod
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: Promote the Development model, or roll back to the previous Production model
+        description: "promote: move the Staging model to Production. rollback: bring back the previous Production model"
         required: true
         type: choice
         default: promote
@@ -36,7 +36,7 @@ jobs:
         id: find
         run: |
           if [ "${{ inputs.action }}" = "promote" ]; then
-            STAGE=Development
+            STAGE=Staging
             STATUS=Active
           elif [ "${{ inputs.action }}" = "rollback" ]; then
             STAGE=Production
@@ -67,6 +67,7 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
   promote-model:
+    name: Move version ${{ needs.check-model.outputs.version }} to Production
     needs: check-model
     runs-on: ubuntu-24.04
     environment: production
@@ -102,4 +103,13 @@ jobs:
         run: |
           aws sagemaker update-model-package --model-package-arn $MODEL_GROUP_ARN/$VERSION \
             --model-life-cycle "Stage=Production,StageStatus=Active,StageDescription=Moved to Production"
-          echo "Version $VERSION is now in Production. Run deploy-model-eks to put it on EKS." >> "$GITHUB_STEP_SUMMARY"
+          echo "Version $VERSION is now in Production" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-model:
+    needs: promote-model
+    permissions:
+      id-token: write
+      contents: write
+    uses: ./.github/workflows/deploy-model-eks.yml
+    with:
+      stage: Production
