@@ -16,7 +16,7 @@
 The images are in [`docker-images/`](../docker-images):
 
 - `sklearn-server/` - model server image, KServe's sklearn server with scikit-learn 1.9
-- `transformer/` - looks up cards in the online Feature Store and applies the fraud cut-off
+- `transformer/` - looks up cards in the online Feature Store and decides if the score counts as fraud
 - `inference-ui/` - web page for sending transactions to the model
 
 To see what a cluster would get without applying it: `kubectl kustomize kind/` or `kubectl kustomize eks/`
