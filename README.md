@@ -14,7 +14,7 @@ This project demonstrates an **end-to-end MLOps platform** for detecting credit 
 - **KServe** - Serves the model on Kubernetes with autoscaling. A custom transformer sits in front of it, which looks up the card and works out the features
 - **Drift Detection** - Checks for data drift, prediction drift, performance and concept drift
 - **Model Monitoring** - Grafana dashboard showing the requests, response times, CPU and memory
-- **CI/CD** - GitHub Actions workflows deploy the pipelines, build the Docker images and release the models
+- **CI/CD** - GitHub Actions workflows test the code, deploy the pipelines, build the Docker images and release the models
 
 <br>
 
@@ -153,13 +153,16 @@ There are no real customers, so a script (`send_payments.py`) sends a week of pa
 │       ├── training/              # Training pipeline steps
 │       ├── drift_detection/       # Drift checks, and the script that sends payments
 │       └── load_test/             # Locust load test
-└── terraform/
-    ├── lambda/                    # Function that starts the data pipeline
-    ├── modules/                   # Terraform modules
-    └── [terraform files]          # Root Terraform (.tf) files
+├── terraform/
+│   ├── lambda/                    # Function that starts the data pipeline
+│   ├── modules/                   # Terraform modules
+│   └── [terraform files]          # Root Terraform (.tf) files
+└── tests/                         # Automated tests, which the workflows run
+    ├── pipelines/                 # For the code in the three pipelines
+    └── transformer/               # For the transformer
 ```
 
-There is more detail on the Kubernetes side in [`kubernetes/README.md`](kubernetes/README.md).
+There is more detail on the Kubernetes side in [`kubernetes/README.md`](kubernetes/README.md), and on the tests in [`tests/README.md`](tests/README.md).
 
 <br>
 

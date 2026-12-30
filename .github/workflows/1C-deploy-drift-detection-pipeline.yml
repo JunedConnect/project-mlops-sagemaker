@@ -40,5 +40,8 @@ jobs:
       - name: Install dependencies
         run: uv sync --group dev
 
+      - name: Run the tests
+        run: uv run --with pytest==9.2.0 pytest ../tests/pipelines
+
       - name: Deploy the drift detection pipeline
         run: uv run python pipeline/drift_detection_pipeline.py

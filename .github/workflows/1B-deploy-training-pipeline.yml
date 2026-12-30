@@ -39,5 +39,8 @@ jobs:
       - name: Install dependencies
         run: uv sync --group dev
 
+      - name: Run the tests
+        run: uv run --with pytest==9.2.0 pytest ../tests/pipelines
+
       - name: Deploy the training pipeline
         run: uv run python pipeline/training_pipeline.py
