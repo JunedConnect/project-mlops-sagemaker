@@ -1,4 +1,4 @@
-name: promote-model-sagemaker-prod
+name: 4B-promote-model-sagemaker-prod
 
 on:
   workflow_dispatch:
@@ -110,6 +110,6 @@ jobs:
     permissions:
       id-token: write
       contents: write
-    uses: ./.github/workflows/deploy-model-eks.yml
+    uses: ./.github/workflows/4C-deploy-model-eks.yml
     with:
       stage: Production

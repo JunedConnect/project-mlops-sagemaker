@@ -1,4 +1,4 @@
-name: deploy-model-eks
+name: 4C-deploy-model-eks
 
 on:
   workflow_dispatch:

@@ -1,4 +1,4 @@
-name: deploy-data-pipeline
+name: 1C-deploy-drift-detection-pipeline
 
 on:
   workflow_dispatch:
@@ -6,11 +6,12 @@ on:
     branches:
       - dev
     paths:
-      - model/pipeline/data_pipeline.py
-      - model/src/data/**
+      - model/pipeline/drift_detection_pipeline.py
+      - model/src/drift_detection/data_prediction_drift.py
+      - model/src/drift_detection/performance_concept_drift.py
 
 jobs:
-  deploy-data-pipeline:
+  deploy-drift-detection-pipeline:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -39,5 +40,5 @@ jobs:
       - name: Install dependencies
         run: uv sync --group dev
 
-      - name: Deploy the data pipeline
-        run: uv run python pipeline/data_pipeline.py
+      - name: Deploy the drift detection pipeline
+        run: uv run python pipeline/drift_detection_pipeline.py

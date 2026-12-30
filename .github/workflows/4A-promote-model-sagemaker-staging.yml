@@ -1,4 +1,4 @@
-name: promote-model-sagemaker-staging
+name: 4A-promote-model-sagemaker-staging
 
 on:
   workflow_dispatch:

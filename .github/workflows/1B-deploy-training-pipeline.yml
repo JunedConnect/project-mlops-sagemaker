@@ -1,4 +1,4 @@
-name: deploy-drift-detection-pipeline
+name: 1B-deploy-training-pipeline
 
 on:
   workflow_dispatch:
@@ -6,12 +6,11 @@ on:
     branches:
       - dev
     paths:
-      - model/pipeline/drift_detection_pipeline.py
-      - model/src/drift_detection/data_prediction_drift.py
-      - model/src/drift_detection/performance_concept_drift.py
+      - model/pipeline/training_pipeline.py
+      - model/src/training/**
 
 jobs:
-  deploy-drift-detection-pipeline:
+  deploy-training-pipeline:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -40,5 +39,5 @@ jobs:
       - name: Install dependencies
         run: uv sync --group dev
 
-      - name: Deploy the drift detection pipeline
-        run: uv run python pipeline/drift_detection_pipeline.py
+      - name: Deploy the training pipeline
+        run: uv run python pipeline/training_pipeline.py

@@ -1,4 +1,4 @@
-name: run-drift-detection-pipeline
+name: 5-run-drift-detection-pipeline
 
 on:
   workflow_dispatch:

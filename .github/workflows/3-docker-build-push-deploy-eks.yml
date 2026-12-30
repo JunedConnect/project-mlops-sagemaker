@@ -1,4 +1,4 @@
-name: docker-build-push-deploy-eks
+name: 3-docker-build-push-deploy-eks
 
 on:
   workflow_dispatch:

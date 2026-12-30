@@ -1,4 +1,4 @@
-name: deploy-training-pipeline
+name: 1A-deploy-data-pipeline
 
 on:
   workflow_dispatch:
@@ -6,11 +6,11 @@ on:
     branches:
       - dev
     paths:
-      - model/pipeline/training_pipeline.py
-      - model/src/training/**
+      - model/pipeline/data_pipeline.py
+      - model/src/data/**
 
 jobs:
-  deploy-training-pipeline:
+  deploy-data-pipeline:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -39,5 +39,5 @@ jobs:
       - name: Install dependencies
         run: uv sync --group dev
 
-      - name: Deploy the training pipeline
-        run: uv run python pipeline/training_pipeline.py
+      - name: Deploy the data pipeline
+        run: uv run python pipeline/data_pipeline.py

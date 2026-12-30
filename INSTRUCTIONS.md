@@ -4,7 +4,7 @@ How to set up, use and remove the project. For what it is and how it works, see 
 
 The commands are for Linux, or WSL on Windows. Each block starts from the main folder of the project.
 
-A **workflow** is run from the Actions tab on GitHub, a **pipeline** runs in SageMaker, and anything starting with `make` is run on your computer.
+A **workflow** is run from the Actions tab on GitHub, a **pipeline** runs in SageMaker, and anything starting with `make` is run on your computer. On GitHub, the workflow names start with a number to show the order, e.g. `1A-deploy-data-pipeline`.
 
 - [Prerequisites](#prerequisites)
 - [Configuration](#configuration)

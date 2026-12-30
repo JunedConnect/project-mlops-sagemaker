@@ -1,4 +1,4 @@
-name: run-training-pipeline
+name: 2-run-training-pipeline
 
 on:
   workflow_dispatch:
