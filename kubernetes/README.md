@@ -12,6 +12,8 @@
   - `helm-values/kserve-values.yml` - which model server image KServe uses
   - `helm-values/prom-graf-values.yml` - settings for the Prometheus and Grafana chart
   - `kind/kind-config.yaml` - kind cluster with localhost ports for the UI and monitoring
+  - `eks/github-access.yml` - what the GitHub Actions workflows are allowed to change on the cluster
+  - `eks/istio.yml`, `eks/certificate.yml` and `eks/clusterissuer.yml` - web addresses and HTTPS
 
 The images are in [`docker-images/`](../docker-images):
 
@@ -34,6 +36,7 @@ To see what a cluster would get without applying it: `kubectl kustomize kind/` o
 - [Scikit-learn models](https://kserve.github.io/website/docs/model-serving/predictive-inference/frameworks/sklearn)
 - [sklearn server source code (v0.22.0-rc1)](https://github.com/kserve/kserve/tree/v0.22.0-rc1/python/sklearnserver)
 - [ServingRuntime](https://kserve.github.io/website/docs/concepts/resources/servingruntime)
+- [Using your own ServingRuntime instead](../docker-images/sklearn-server/own-runtime.md)
 
 ### Image access on EKS (`terraform/modules/podidentity/main.tf`)
 
@@ -51,6 +54,11 @@ Knative's controller looks up the model and transformer images in ECR before it 
 - [Custom transformer](https://kserve.github.io/website/docs/model-serving/predictive-inference/transformers/custom-transformer)
 - [Feature store example with Feast](https://kserve.github.io/website/docs/model-serving/predictive-inference/transformers/feast-feature-store)
 - [Python SDK](https://kserve.github.io/website/docs/reference/python-runtime-sdk/python-runtime-sdk-api)
+- [Looking up a card (GetRecord)](https://docs.aws.amazon.com/sagemaker/latest/APIReference/API_feature_store_GetRecord.html)
+
+### Autoscaling (`base/model.yml`)
+
+- [Autoscaling with Knative](https://kserve.github.io/website/docs/model-serving/predictive-inference/autoscaling/kpa-autoscaler)
 
 ### Request logger (`base/model.yml`)
 
@@ -70,5 +78,4 @@ Knative's controller looks up the model and transformer images in ECR before it 
 
 ### Sending requests
 
-- [V2 protocol](https://kserve.github.io/website/docs/concepts/architecture/data-plane/v2-protocol)
-- [Swagger UI](https://kserve.github.io/website/docs/getting-started/swagger-ui)
+- [V1 protocol](https://kserve.github.io/website/docs/concepts/architecture/data-plane/v1-protocol)

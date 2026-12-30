@@ -2,8 +2,6 @@
 
 This project demonstrates an **end-to-end MLOps platform** for detecting credit card fraud, using **Amazon SageMaker** to train the model and **KServe on Amazon EKS** to serve it. It covers the whole life cycle of a model, i.e. preparing the data, training, testing, releasing it, and checking that it still works well once it is live.
 
-This architecture leverages **SageMaker Pipelines** for everything around the model, **Feature Store** so that training and live predictions use the same features, and **Prometheus and Grafana** to monitor the model once it is live. **Everything is declarative and repeatable**, from the infrastructure in Terraform to the pipelines in Python.
-
 <br>
 
 ## Key Features
@@ -27,8 +25,6 @@ This architecture leverages **SageMaker Pipelines** for everything around the mo
 
 ### The Life Cycle of a Model
 
-This is how raw data becomes a live model, and how the model is checked afterwards:
-
 ![Data Flow](https://raw.githubusercontent.com/JunedConnect/project-mlops-sagemaker/dev/images/data-flow-diagram.png)
 
 <br>
@@ -45,9 +41,9 @@ This is how raw data becomes a live model, and how the model is checked afterwar
 
 ### Data Pipeline
 
-When a CSV lands in `dataset/raw/` in the S3 bucket, a **Lambda** function starts the pipeline and tells it which file to use. The pipeline then:
+This starts by itself. When a CSV is uploaded to `dataset/raw/` in the S3 bucket, S3 triggers a **Lambda** function, which starts the pipeline and tells it which file to use. The pipeline then:
 
-1. Removes duplicates and any columns that are not needed (e.g. names and addresses), and stops if the data has something wrong with it (e.g. missing values)
+1. Removes duplicates and columns that aren't needed (e.g. names and addresses), and stops if anything is wrong with the data (e.g. missing values)
 2. Works out 13 features for each payment, such as the distance from home and how the amount compares with what the card normally spends
 3. Writes each new payment to the **offline** store, and the latest details of each card to the **online** store
 
@@ -57,30 +53,21 @@ Payments that are already in the Feature Store are skipped, so uploading the sam
 
 ### Training Pipeline
 
-The model is a scikit-learn gradient boosting classifier, trained on the most recent 3 months of payments. The data is split by time (70% train, 20% validation, 10% test), so the model is always tested on payments that happened after the ones it learned from.
+The model is a scikit-learn gradient boosting classifier, trained on the most recent 3 months of payments. The data is split by time (70% train, 20% validation, 10% test), so it's always tested on payments that happened after the ones it learned from.
 
-Once trained, the model has to get through two checks to become the Active model in Development:
+Every model gets these scores. PR-AUC decides which model is better, and the current models are scored again on the same test data to keep it fair:
 
-1. It needs a PR-AUC of at least 0.8. If not, the pipeline fails and the model isn't registered
-2. It has to beat the Active models in Development and Production. If it loses to either of them, it's registered as Rejected
-
-The other models are scored again on the same test data, so it's a fair comparison. These are the scores for the latest model (version 4), on 22,986 test payments:
-
-| Score | Result | Meaning |
-|-------|--------|---------|
-| **PR-AUC** | 0.939 | Overall score, which suits rare events like fraud |
-| **Precision** | 91.4% | Of the payments it flagged, how many were fraud |
-| **Recall** | 86.5% | Of the actual fraud, how much was caught (96 out of 111) |
+| Score | Meaning |
+|-------|---------|
+| **PR-AUC** | Overall score, which suits rare events like fraud |
+| **Precision** | Of the payments it flagged, how many were fraud |
+| **Recall** | Of the actual fraud, how much was caught |
 
 <br>
 
 ### Releasing a New Model
 
-A new model doesn't go live by itself. This is how it gets from training to Production:
-
 ![Model Release](https://raw.githubusercontent.com/JunedConnect/project-mlops-sagemaker/dev/images/model-release-diagram.png)
-
-Each stage has one Active model at a time. These GitHub Actions workflows move it along, and they find the right version for you:
 
 | Workflow | Option | What it does |
 |----------|--------|--------------|
@@ -89,17 +76,13 @@ Each stage has one Active model at a time. These GitHub Actions workflows move i
 | **`promote-model-sagemaker-prod`** | `promote` | Moves the Staging model to Production, and archives the previous one |
 | | `rollback` | Brings back the most recently archived Production model, and marks the current one as Rejected |
 
-`promote-model-sagemaker-prod` shows the version, its scores and which version it would replace, then waits for someone to approve it. After that, it runs `deploy-model-eks`, which updates the model on EKS and commits the change.
-
-Staging doesn't run the model yet, so for now someone decides by looking at its scores.
-
-`deploy-model-eks` can also be run by itself, e.g. to deploy the Development model and try it out. There is only one cluster, so this replaces the model that is running.
+These workflows find the right version by themselves. The prod one shows the version and its scores, waits for approval, and then runs `deploy-model-eks` to put it on EKS. Staging doesn't run the model yet, so for now someone decides by looking at its scores.
 
 <br>
 
 ### Drift Detection Pipeline
 
-KServe logs every request and response to S3. The pipeline compares these logs with the data that the model was trained and tested on.
+This compares the live payments, which KServe logs to S3, with the data that the model was trained and tested on.
 
 | Check | Question | Counts as drift |
 |-------|----------|-----------------|
@@ -110,19 +93,15 @@ KServe logs every request and response to S3. The pipeline compares these logs w
 
 PSI measures how different two sets of data are, where 0 means they are the same.
 
-To prove that the checks work, I sent the same week of payments (19,739 of them) to the model three times. Two of these were changed on purpose:
+For example, this is what the checks would say if the same payments were changed in different ways:
 
-| What was sent | Data drift | Prediction drift | PR-AUC | Concept drift |
-|---------------|------------|------------------|--------|---------------|
-| Real payments | No | No | 0.960 | No |
-| Every amount multiplied by 3 | Yes | Yes | 0.401 | Can't tell |
-| Fraud labels moved to small payments | No | No | 0.005 | Likely |
+| Payments | Data drift | Prediction drift | Performance | Concept drift |
+|----------|------------|------------------|-------------|---------------|
+| Not changed | No | No | Fine | No |
+| Every amount multiplied by 3 | Yes | Yes | Dropped | Can't tell, as the data changed too |
+| Fraud moved to small payments | No | No | Dropped | Likely |
 
-The second one says "can't tell" because the data changed as well, which is probably why the performance dropped.
-
-Nothing happens to the model by itself after this. Someone looks at the results and decides:
-- **Train again** - If the payments or the fraud have changed, as the model needs to learn from newer data
-- **Roll back** - If the problem started with a new model, and the previous one was working well
+Nothing happens by itself after this. Someone looks at the results, and decides whether to train again or roll back.
 
 <br>
 
@@ -172,11 +151,7 @@ There is more detail on the Kubernetes side in [`kubernetes/README.md`](kubernet
 
 ## Getting Started
 
-Everything you need to run this yourself is in [`INSTRUCTIONS.md`](INSTRUCTIONS.md):
-
-- **Setting it up** - What you need, what to configure and the deployment steps, on EKS or locally with kind
-- **Using it** - Checking a payment with the web page or the API, checking for drift and running a load test
-- **Removing it** - How to delete everything afterwards
+To set it up and use it yourself, follow [`INSTRUCTIONS.md`](INSTRUCTIONS.md).
 
 <br>
 
@@ -201,22 +176,16 @@ Everything you need to run this yourself is in [`INSTRUCTIONS.md`](INSTRUCTIONS.
 
 ## Notes
 
-- This project is here to show the life cycle of a model and how to deploy one, so some parts are simpler than they would be in a real production system.
-- Everything is in one AWS account to keep it simple. In production, SageMaker (the pipelines, datasets and models) would usually have its own account, and the other accounts would pull what they need from it.
-- This project doesn't use GitOps or Argo CD. For a project that does use GitOps, see [project-eks-flux](https://github.com/JunedConnect/project-eks-flux).
-- The certificate comes from the Let's Encrypt **staging** server, so your browser will show a warning. For a trusted certificate, switch to the production server in `kubernetes/eks/clusterissuer.yml`.
-- Only Grafana has a login. The UI, the model, Prometheus and Alertmanager are open to anyone with the address.
-- The performance check needs to know which payments really were fraud. This dataset already has the answers, so it can be checked straight away. A real bank would only find out weeks later, once customers report it.
-- Live payments aren't saved back to the Feature Store, so a card's history only updates when a new file is uploaded.
+- Everything is in one AWS account to keep it simple. In production, SageMaker would usually have its own account, and the others would pull what they need from it.
+- This project doesn't use GitOps. For one that does, see [project-eks-flux](https://github.com/JunedConnect/project-eks-flux).
+- The dataset already says which payments were fraud, so performance can be checked straight away. A real bank would only find out weeks later.
 
 <br>
 
 ## Future Improvements
 
-- **Multiple environments** - Everything runs in one environment for now. Having separate ones (e.g. dev and prod) would mean that a new model or change is tested on its own cluster before it reaches the live one.
-- **Canary deployments** - Send a small share of payments to a new model first, before moving everything over to it.
-- **Scheduled drift checks** - Run the drift detection pipeline automatically, and send an alert when it finds something.
-- **Automatic retraining** - Start the training pipeline when drift is found, but still ask for approval before the new model goes live.
-- **Explain each result** - The UI only says whether a payment is fraud. It could also show the reason, e.g. "this amount is 12 times what this card normally spends".
-- **Live updates to the Feature Store** - Save each payment as it happens, so that a card's history is always up to date.
-- **Block unsafe images** - The Trivy scan only reports what it finds. It could stop an image from being pushed if there is something critical.
+- **Multiple environments** - Test changes on a separate cluster first
+- **Scheduled drift checks** - Run them automatically and send an alert
+- **Automatic retraining** - Train again when drift is found
+- **Explain each result** - Show why a payment was marked as fraud
+- **Live updates to the Feature Store** - Save each payment as it happens

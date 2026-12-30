@@ -39,7 +39,7 @@ The workflows authenticate to AWS using OIDC, so no static credentials are neede
 
 ### Dataset
 
-The data isn't stored in this repo. It's the [Credit Card Transactions Fraud Detection Dataset](https://www.kaggle.com/datasets/kartik2112/fraud-detection) from Kaggle, which has around 1.85 million simulated payments from 2019 and 2020. I joined the two files together and split them into quarters, e.g. `dataset/split/fraud_dataset_2019_q1.csv`.
+The data isn't stored in this repo. It's the [Credit Card Transactions Fraud Detection Dataset](https://www.kaggle.com/datasets/kartik2112/fraud-detection) from Kaggle, which has around 1.85 million simulated payments from 2019 and 2020. Join the two files together and split them into quarters, e.g. `dataset/split/fraud_dataset_2019_q1.csv`.
 
 <br>
 
@@ -154,6 +154,8 @@ Before deploying, update these configuration values:
 - **New image** - Run `docker-build-push-deploy-eks` with "Deploy to EKS" on
 - **Anything else in `kubernetes/eks/`** - Run `make deploy-eks`
 
+`deploy-model-eks` can also be run by itself. There is only one cluster, so choosing Development replaces the model that is running.
+
 `deploy-model-eks` and `docker-build-push-deploy-eks` commit the change for you, so run `git pull` before using `make deploy-eks`.
 
 <br>
@@ -189,6 +191,10 @@ Both clusters use the Production model. To use the one in Development, change `M
 | **Grafana** | `https://grafana.<your-domain>` | http://localhost:3000 |
 | **Prometheus** | `https://prometheus.<your-domain>` | http://localhost:9090 |
 | **Alertmanager** | `https://alertmanager.<your-domain>` | http://localhost:9093 |
+
+Your browser will show a warning on EKS, as the certificate comes from the Let's Encrypt **staging** server. For a trusted certificate, switch to the production server in `kubernetes/eks/clusterissuer.yml`.
+
+Only Grafana has a login. The UI, the model, Prometheus and Alertmanager are open to anyone with the address.
 
 For Grafana, the username is `admin` and you can get the password with:
 ```bash
@@ -295,7 +301,7 @@ Then open http://localhost:8089 and choose the number of users. Each user sends 
 
 For both of these on kind, change `MODEL_URL` at the top of the script to `http://localhost:8081/v1/models/fraud-model:predict` and keep the port-forward from above running.
 
-With 50 users on EKS, the model handled 50 payments a second, with a typical response time of 250 ms (95% were within 460 ms). This was with 1 model pod and 3 transformer pods.
+You can see how the model is coping in the **Fraud model** dashboard in Grafana.
 
 <br>
 
