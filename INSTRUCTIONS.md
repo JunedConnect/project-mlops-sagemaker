@@ -9,6 +9,7 @@ How to set up, use and remove the project. For what it is and how it works, see 
 - [Running it Locally](#running-it-locally)
 - [Accessing the Platform](#accessing-the-platform)
 - [How to Use the App](#how-to-use-the-app)
+- [Testing the Model](#testing-the-model)
 - [Where to Check Things](#where-to-check-things)
 - [Cleanup](#cleanup)
 
@@ -17,61 +18,102 @@ How to set up, use and remove the project. For what it is and how it works, see 
 ## Prerequisites
 
 - Terraform (>= 1.11.0)
-- AWS CLI configured with credentials
+- AWS CLI, logged in as an IAM user that can create resources
 - kubectl
 - Helm
 - uv
 - jq
+- Docker and kind (only for running it locally)
+- Your own copy (fork) of this repository, as the GitHub Actions workflows run from it
 - A domain which you can add DNS records to
 - An S3 bucket for the Terraform state
-- Docker and kind (only for running it locally)
 
 <br>
 
 ### GitHub Actions IAM Role (manual, one-time)
 
-The workflows authenticate to AWS using OIDC, so no static credentials are needed. You need to create this role manually in AWS:
-- Add GitHub as an OIDC identity provider in IAM (`https://token.actions.githubusercontent.com`)
-- Create an IAM role that trusts that provider, scoped to your repository (e.g. `repo:your-org/your-repo:*`)
-- Attach the permissions the workflows need (SageMaker, S3, ECR push, `eks:DescribeCluster` and `iam:PassRole` for the SageMaker role)
+The workflows log in to AWS using OIDC, so no AWS keys are stored in GitHub. Create this role manually in AWS:
+
+1. In IAM, add GitHub as an OIDC identity provider. The URL is `https://token.actions.githubusercontent.com` and the audience is `sts.amazonaws.com`
+2. Create an IAM role called `github-cicd-role` that trusts this provider, but only for your repository (e.g. `repo:your-username/your-repo:*`)
+3. Give the role access to these:
+
+| Service | What the workflows use it for |
+|---------|-------------------------------|
+| **SageMaker** | Deploying and running the pipelines, and moving models between stages |
+| **S3** | Reading and writing files in the project's bucket |
+| **ECR** | Pushing the Docker images |
+| **EKS** | Connecting to the cluster (`eks:DescribeCluster`) |
+| **IAM** | Letting the pipelines use the SageMaker role (`iam:PassRole` on `mlops-sagemaker-dev-sagemaker-role`) |
 
 <br>
 
 ### Dataset
 
-The data isn't stored in this repo. It's the [Credit Card Transactions Fraud Detection Dataset](https://www.kaggle.com/datasets/kartik2112/fraud-detection) from Kaggle, which has around 1.85 million simulated payments from 2019 and 2020. Join the two files together and split them into quarters, e.g. `dataset/split/fraud_dataset_2019_q1.csv`.
+The data is not stored in this repository. It is the [Credit Card Transactions Fraud Detection Dataset](https://www.kaggle.com/datasets/kartik2112/fraud-detection) from Kaggle, which has around 1.85 million simulated payments from 2019 and 2020.
+
+Download it, put `fraudTrain.csv` and `fraudTest.csv` in a folder called `dataset`, and create an empty folder inside it called `split`. Then join the two files and split them into quarters:
+
+```bash
+cd model
+uv run python - <<'PY'
+import pandas as pd
+
+files = ["../dataset/fraudTrain.csv", "../dataset/fraudTest.csv"]
+df = pd.concat(pd.read_csv(file, index_col=0, dtype=str) for file in files)
+quarters = pd.to_datetime(df["trans_date_trans_time"]).dt.to_period("Q")
+for quarter, payments in df.groupby(quarters):
+    payments.to_csv(f"../dataset/split/fraud_dataset_{quarter.year}_q{quarter.quarter}.csv", index=False)
+PY
+```
+
+This creates 8 files, from `fraud_dataset_2019_q1.csv` to `fraud_dataset_2020_q4.csv`.
 
 <br>
 
 ## Configuration
 
-Before deploying, update these configuration values:
+The files contain the values used for this project, so replace them with your own before deploying.
 
-**Terraform Configuration** (`terraform/terraform.tfvars`):
-- `domain_name` - domain for the Route53 hosted zone
-- `admin_user_arn` - your IAM user, which gets admin access to the cluster
-- `github_role_arn` - the GitHub Actions IAM role from above
-- `studio_user_profile_name` - name of your SageMaker Studio profile
-- `aws_tags` - resource tags. `Project` and `Environment` are also used to name everything, so if you change them, change the names in the files below too
+<br>
 
-**Terraform State** (`terraform/provider.tf`):
-- `bucket` - your S3 bucket for the Terraform state
+### 1. Search and Replace
 
-**GitHub Actions** (`.github/`):
-- `role-to-assume` - the GitHub Actions IAM role, in each workflow
-- AWS account ID - in `docker-build-push-deploy-eks.yml`, `promote-model-sagemaker-staging.yml`, `promote-model-sagemaker-prod.yml`, `deploy-model-eks.yml` and `run-drift-detection-pipeline.yml`
+Search the whole project for each of these and replace it everywhere:
 
-**SageMaker Pipelines** (`model/pipeline/`):
-- `ROLE_ARN`, `BUCKET` and the S3 folders - at the top of each file
+| Search for | Replace with | How to find yours |
+|------------|--------------|-------------------|
+| `677276074604` | Your AWS account ID, which is a 12-digit number | `aws sts get-caller-identity --query Account --output text` |
+| `lab.juned.co.uk` | The domain you want to use, e.g. `lab.example.com` | This has to be a domain you own, or a subdomain of it |
 
-**Kubernetes** (`kubernetes/eks/`):
-- Domain name - in `istio.yml`, `certificate.yml`, `clusterissuer.yml` and `helm-values/external-dns-values.yml`
-- Email address - in `clusterissuer.yml` (for Let's Encrypt)
-- ECR address - in `kustomization.yml` and `helm-values/kserve-values.yml`
+This also updates the role names, the bucket name, the ECR addresses and the model's address (`MODEL_URL`) in the test scripts, as they all contain one of these two values.
 
-**Testing Scripts** (`model/src/`):
-- `MODEL_URL` - in `drift_detection/send_payments.py` and `load_test/locustfile.py`
-- `BUCKET` - in `drift_detection/send_payments.py`
+<br>
+
+### 2. Set the Rest
+
+| File | Setting | What to put |
+|------|---------|-------------|
+| `terraform/terraform.tfvars` | `admin_user_arn` | The IAM user you use on your computer. It gets admin access to the cluster, so you can run `kubectl` and the `make` commands. You can find it with `aws sts get-caller-identity --query Arn --output text` |
+| `terraform/terraform.tfvars` | `studio_user_profile_name` | Any name for your SageMaker Studio profile |
+| `terraform/provider.tf` | `bucket` | The name of your S3 bucket for the Terraform state |
+| `kubernetes/eks/clusterissuer.yml` | `email` | Your email address, which Let's Encrypt uses to contact you about your certificates |
+
+If you gave the GitHub role a different name, change `github-cicd-role` in the workflows and in `terraform.tfvars` too.
+
+<br>
+
+### 3. Names and Region (optional)
+
+Everything is called `mlops-sagemaker-dev`, which comes from `Project` and `Environment` under `aws_tags` in `terraform.tfvars`. **It is easiest to leave these two as they are.** If you do change them, only Terraform picks up the new name, so you also have to search for `mlops-sagemaker-dev` and replace it in the rest of the project.
+
+Everything runs in the `eu-west-2` (London) region.
+
+<br>
+
+### 4. Commit and Push
+
+Push your changes to the `dev` branch. The workflows use the files on GitHub, not the ones on your computer.
 
 <br>
 
@@ -79,55 +121,68 @@ Before deploying, update these configuration values:
 
 **Important**: Follow this order, as each step needs the one before it.
 
-1. **Deploy Infrastructure**
+1. **Deploy the Infrastructure**
    ```bash
    cd terraform && terraform init && terraform apply
    ```
-   This creates the VPC, EKS cluster, S3 bucket, ECR repositories, Lambda, Route53 hosted zone and everything in SageMaker. The pipelines are only placeholders at this point.
+   This creates the VPC, EKS cluster, S3 bucket, ECR repositories, Lambda, Route53 hosted zone and everything in SageMaker. The cluster and the pipelines are empty at this point.
 
-   Afterwards, copy the nameservers from the new Route53 hosted zone and add them as NS records with your domain provider.
+   **Note**: The cluster costs money for as long as it is running, even if you are not using it. See [Cleanup](#cleanup) for how to remove it.
 
 <br>
 
-2. **Deploy the Pipelines**
+2. **Point Your Domain to Route53**
+
+   Terraform created a hosted zone for your domain, but nothing uses it until you add its nameservers to your main domain. For example, if you are using `lab.example.com`:
+   - In the AWS Console, go to Route53 → Hosted zones → `lab.example.com`, and copy the four nameservers from the `NS` record
+   - Go to where the DNS for `example.com` is managed, and add an `NS` record called `lab` with those four nameservers
+     - If this is Cloudflare or another provider, add it on their DNS page (in Cloudflare, add one record for each nameserver)
+     - If this is Route53, add it in the hosted zone for `example.com`
+   - Check that it worked, which should show the same four nameservers:
+     ```bash
+     dig +short NS lab.example.com
+     ```
+
+   If you destroy everything and deploy it again, AWS gives you new nameservers, so this has to be done again.
+
+<br>
+
+3. **Deploy the Pipelines**
    - Go to GitHub Actions and run each of these:
      - `deploy-data-pipeline`
      - `deploy-training-pipeline`
      - `deploy-drift-detection-pipeline`
+   - This only uploads the pipelines to SageMaker, it does not run them
    - After this, they deploy automatically whenever their code changes on the `dev` branch
 
 <br>
 
-3. **Upload the Data**
+4. **Upload the Data**
    ```bash
-   aws s3 cp dataset/split/fraud_dataset_2019_q1.csv s3://<bucket-name>/dataset/raw/
+   aws s3 cp dataset/split/fraud_dataset_2019_q1.csv s3://mlops-sagemaker-dev-<account-id>/dataset/raw/
    ```
    This starts the data pipeline, which you can follow in SageMaker Studio.
 
-   **Note**: Upload the files in date order. Once a run finishes, wait around 15 minutes before uploading the next one, as this is how long the offline store takes to update.
+   To add more quarters, upload the files in date order. Once a run finishes, wait around 15 minutes before uploading the next one, as this is how long the offline store takes to update.
 
 <br>
 
-4. **Train the Model**
+5. **Train the Model**
    - Wait around 15 minutes after the last data pipeline run
-   - Go to GitHub Actions → run-training-pipeline → Run workflow
+   - Go to GitHub Actions → `run-training-pipeline` → Run workflow
    - The result is shown in the summary of the run
 
-<br>
-
-5. **Move the Model to Production**
-   - In the GitHub repository settings, create an environment called `production` and add yourself as a required reviewer. Without this, `promote-model-sagemaker-prod` won't wait for approval
-   - Go to GitHub Actions → promote-model-sagemaker-staging → Run workflow, with `promote` selected
-   - Do the same with promote-model-sagemaker-prod. It shows which model it found, so check this and approve it
-   - The deploy part will fail this first time, as there is no cluster yet
+   This saves the model in the Model Registry as **Development**. It does not deploy it to EKS, as this happens in the next steps.
 
 <br>
 
-6. **Build and Push Docker Images**
-   - Go to GitHub Actions → docker-build-push-deploy-eks → Run workflow
+6. **Build and Push the Docker Images**
+   - Go to GitHub Actions → `docker-build-push-deploy-eks` → Run workflow
      - Run it once for each image, i.e. `inference-ui`, `fraud-transformer` and `sklearnserver-1-9`
      - Leave "Deploy to EKS" off, as there is nothing on the cluster to update yet
-   - Put the image tag (the commit SHA) in `kubernetes/eks/kustomization.yml` and `kubernetes/eks/helm-values/kserve-values.yml`
+   - The images are tagged with the ID (SHA) of the commit they were built from. Put this in:
+     - `kubernetes/eks/kustomization.yml` - `newTag` for `inference-ui` and `fraud-transformer`
+     - `kubernetes/eks/helm-values/kserve-values.yml` - `tag` for `sklearnserver-1-9`
 
 <br>
 
@@ -140,17 +195,28 @@ Before deploying, update these configuration values:
 
 <br>
 
-8. **Deploy Everything**
+8. **Deploy the Model and the UI**
    ```bash
-   make deploy-eks
+   make deploy-eks MODEL_STAGE=Development
    ```
-   This finds the Production model, and deploys it along with the transformer, the UI and the dashboard.
+   This finds the Development model, and deploys it along with the transformer, the UI and the dashboard. It uses Development because there is no Production model yet.
+
+   It also writes the model's details into `kubernetes/eks/kustomization.yml`, so commit and push this before the next step.
+
+<br>
+
+9. **Move the Model to Production**
+   - In your GitHub repository, go to Settings → Environments, create one called `production` and add yourself as a required reviewer. Without this, the model goes to Production without waiting for approval
+   - Go to GitHub Actions → `promote-model-sagemaker-staging` → Run workflow, with `promote` selected
+   - Do the same with `promote-model-sagemaker-prod`. It shows which model it found and its scores, so check these and approve it
+   - Once approved, it runs `deploy-model-eks` for you, which puts the Production model on the cluster
 
 <br>
 
 ## Updating Later On
 
-- **New model** - Run `promote-model-sagemaker-staging`, then `promote-model-sagemaker-prod`
+- **New model** - Run `run-training-pipeline`, then `promote-model-sagemaker-staging`, then `promote-model-sagemaker-prod`
+- **Go back to the previous model** - Run `promote-model-sagemaker-prod` with `rollback` selected
 - **New image** - Run `docker-build-push-deploy-eks` with "Deploy to EKS" on
 - **Anything else in `kubernetes/eks/`** - Run `make deploy-eks`
 
@@ -162,24 +228,24 @@ Before deploying, update these configuration values:
 
 ## Running it Locally
 
-You can run the same model on a kind cluster instead of EKS. You still need steps 1 to 5 from [Deployment Steps](#deployment-steps), as the model and the Feature Store are in AWS.
+You can run the same model on a kind cluster on your computer instead of EKS. The model and the Feature Store are still in AWS, so you need steps 1 and 3 to 5 from [Deployment Steps](#deployment-steps) first. Terraform also creates the EKS cluster, even though kind does not use it.
 
 1. In the AWS Console, create an access key for the `mlops-sagemaker-dev-kind` IAM user. Terraform creates this user with only the access that kind needs
 
-2. Add the key to `kubernetes/.env` (this is ignored by Git):
+2. Create a file called `kubernetes/.env` and add the key to it (this file is ignored by Git):
    ```bash
    AWS_ACCESS_KEY_ID=your-access-key
    AWS_SECRET_ACCESS_KEY=your-secret-key
    AWS_DEFAULT_REGION=eu-west-2
    ```
 
-3. Create the cluster and deploy everything:
+3. Create the cluster and deploy everything. This also builds the Docker images on your computer:
    ```bash
    cd kubernetes
-   make kind
+   make kind MODEL_STAGE=Development
    ```
 
-Both clusters use the Production model. To use the one in Development, change `MODEL_STAGE` at the top of the Makefile.
+If you already have a model in Production and want to use that one, run `make kind` by itself.
 
 <br>
 
@@ -192,7 +258,9 @@ Both clusters use the Production model. To use the one in Development, change `M
 | **Prometheus** | `https://prometheus.<your-domain>` | http://localhost:9090 |
 | **Alertmanager** | `https://alertmanager.<your-domain>` | http://localhost:9093 |
 
-Your browser will show a warning on EKS, as the certificate comes from the Let's Encrypt **staging** server. For a trusted certificate, switch to the production server in `kubernetes/eks/clusterissuer.yml`.
+On kind, these work as soon as `make kind` finishes.
+
+On EKS, your browser will show a warning, as the certificate comes from the Let's Encrypt **staging** server. For a trusted certificate, switch to the production server in `kubernetes/eks/clusterissuer.yml`.
 
 Only Grafana has a login. The UI, the model, Prometheus and Alertmanager are open to anyone with the address.
 
@@ -217,20 +285,20 @@ The UI has two ways of checking a payment:
 
 ### API
 
-You can also send a payment straight to the model. The address depends on where it is running:
+You can also send a payment straight to the model, without using the UI. The address depends on where it is running:
 
-| Cluster | Address |
-|---------|---------|
-| **EKS** | `http://fraud.<your-domain>` |
-| **kind** | `http://localhost:8081` |
+| Cluster | Address | Before you start |
+|---------|---------|------------------|
+| **EKS** | `http://fraud.<your-domain>` | Nothing to run |
+| **kind** | `http://localhost:8081` | Run the port-forward below |
 
-For kind, open a way in to the model first and keep it running:
+On kind, only the UI and the monitoring tools have a localhost address by default. To reach the model, run this in a separate terminal and leave it running:
 
 ```bash
 kubectl port-forward -n istio-system svc/istio-ingressgateway 8081:80
 ```
 
-Then send the payment:
+Then send the payment, replacing `<address>` with the one from the table:
 
 ```bash
 curl "<address>/v1/models/fraud-model:predict" \
@@ -248,29 +316,53 @@ curl "<address>/v1/models/fraud-model:predict" \
   }'
 ```
 
+The `Host` line stays the same on both clusters. It tells Istio to send the payment to the model.
+
 It returns `fraud` (true or false), `probability` (the fraud score) and `threshold` (a score above this counts as fraud).
 
 The date has to be later than the card's last payment in the Feature Store, otherwise it gets rejected. If you have uploaded data past June 2020, use a later date than the one above.
 
 <br>
 
-### Choosing the Right Quarter
+## Testing the Model
 
-**Important**: The drift check and the load test both need payments from **after** the last quarter you uploaded to the Feature Store. The model has already learned from the earlier ones, so the drift results would look better than they really are, and the load test payments would get rejected for being too old.
+There are two scripts for testing the live model, and both of them send it payments from the dataset:
 
-| Last quarter uploaded | Quarter to send (`--input`) | Quarter before it (`--history`) |
-|-----------------------|-----------------------------|---------------------------------|
+| Script | What it is for |
+|--------|----------------|
+| `send_payments.py` | **Drift detection** - Sends a week of payments, so there is something to check for drift |
+| `locustfile.py` | **Load test** - Sends a lot of payments at once, to see how the model copes |
+
+They use the EKS cluster by default. To use kind instead, change `MODEL_URL` at the top of the script to `http://localhost:8081/v1/models/fraud-model:predict`, and keep the port-forward from the [API](#api) section running.
+
+<br>
+
+### Which Files to Use
+
+Both scripts need a file from `dataset/split/` with payments that are **newer** than the ones you uploaded in step 4:
+- **Drift detection** - The model has already learned from the older payments, so the results would look better than they really are
+- **Load test** - The payments would be rejected, as they are older than what the Feature Store already has for each card
+
+You choose the files with these two options:
+
+| Option | What it is | Used by |
+|--------|------------|---------|
+| `--input` | The quarter to send payments from | Both |
+| `--history` | The quarter before `--input`. It is only used to work out what each card did in the 30 days before, and none of its payments are sent | Drift detection only |
+
+For example:
+
+| Last quarter you uploaded | `--input` | `--history` |
+|---------------------------|-----------|-------------|
 | 2019 Q1 | 2019 Q2 | 2019 Q1 |
 | **2019 Q2** (used in the examples below) | **2019 Q3** | **2019 Q2** |
 | 2019 Q3 | 2019 Q4 | 2019 Q3 |
 
-`--history` is only needed for the drift check. It is used to work out what each card did in the 30 days before, and none of its payments are sent.
-
-Don't upload the quarter you are sending to `dataset/raw/` until you have finished testing with it.
+Do not upload the `--input` quarter to `dataset/raw/` until you have finished testing with it.
 
 <br>
 
-### Check for Drift
+### Drift Detection
 
 1. Send a week of payments to the model:
    ```bash
@@ -280,8 +372,10 @@ Don't upload the quarter you are sending to `dataset/raw/` until you have finish
      --history ../dataset/split/fraud_dataset_2019_q2.csv \
      --start 2019-07-01 --batch-name 2019_q3_week1
    ```
+   - `--start` is the first day to send, and has to be inside the `--input` quarter
+   - `--batch-name` is any new name for this week of payments. The results are saved under it
 
-2. Go to GitHub Actions → run-drift-detection-pipeline → Run workflow
+2. Go to GitHub Actions → `run-drift-detection-pipeline` → Run workflow
    - Leave the batch name empty to check the newest one
    - The results are shown in the summary of the run
 
@@ -289,25 +383,24 @@ Don't upload the quarter you are sending to `dataset/raw/` until you have finish
 
 ### Load Test
 
-This picks random payments from the quarter in `--input`:
+1. Start Locust, which picks random payments from the `--input` quarter:
+   ```bash
+   cd model
+   uv run --with locust==2.48.0 locust -f src/load_test/locustfile.py --web-host localhost \
+     --input ../dataset/split/fraud_dataset_2019_q3.csv
+   ```
 
-```bash
-cd model
-uv run --with locust==2.48.0 locust -f src/load_test/locustfile.py --web-host localhost \
-  --input ../dataset/split/fraud_dataset_2019_q3.csv
-```
+2. Open http://localhost:8089 and choose the number of users. Each user sends one payment a second
 
-Then open http://localhost:8089 and choose the number of users. Each user sends one payment a second.
+3. Open the **Fraud model** dashboard in Grafana to see how the model is coping
 
-For both of these on kind, change `MODEL_URL` at the top of the script to `http://localhost:8081/v1/models/fraud-model:predict` and keep the port-forward from above running.
-
-You can see how the model is coping in the **Fraud model** dashboard in Grafana.
+Do not run this at the same time as `send_payments.py`, as the payments would get mixed together in the drift results.
 
 <br>
 
 ## Where to Check Things
 
-If something doesn't look right, these are the places to look:
+If something does not look right, these are the places to look:
 
 | What | Where |
 |------|-------|
@@ -329,19 +422,50 @@ aws sagemaker-featurestore-runtime get-record \
 
 ## Cleanup
 
-Remove everything from the cluster first, otherwise the load balancer and DNS records get left behind:
+Follow this order, otherwise some things get left behind and keep costing money.
 
-```bash
-cd kubernetes && make destroy-eks
-cd ../terraform && terraform destroy
-```
+1. **Remove the Cluster**
 
-A few things have to be deleted by hand, otherwise `terraform destroy` will fail:
-- Everything inside the S3 bucket (including old versions of the files) and the ECR repositories
-- The access key for the kind IAM user, if you made one
-- The EFS file system and two security groups (`security-group-for-inbound-nfs-...` and `security-group-for-outbound-nfs-...`). SageMaker Studio creates these itself, so Terraform doesn't know about them and they stop the VPC from being deleted
+   For EKS, this also removes the load balancer and the DNS records, which Terraform does not know about:
+   ```bash
+   cd kubernetes && make destroy-eks
+   ```
 
-For the local cluster:
-```bash
-cd kubernetes && make delete-kind
-```
+   For kind:
+   ```bash
+   cd kubernetes && make delete-kind
+   ```
+   This only removes the cluster on your computer. **Everything in AWS is still running**, so carry on with the next steps if you want to remove that too.
+
+<br>
+
+2. **Delete These by Hand**
+
+   Terraform cannot delete these while they still have something in them:
+   - Everything inside the S3 bucket, including old versions of the files (the **Empty** button in the AWS Console does both)
+   - All of the images in the three ECR repositories
+   - The access key for the `mlops-sagemaker-dev-kind` IAM user, if you made one
+   - Every model version in the Model Registry:
+     ```bash
+     for MODEL in $(aws sagemaker list-model-packages --model-package-group-name mlops-sagemaker-dev \
+       --query 'ModelPackageSummaryList[].ModelPackageArn' --output text); do
+       aws sagemaker delete-model-package --model-package-name $MODEL
+     done
+     ```
+
+<br>
+
+3. **Destroy the Infrastructure**
+   ```bash
+   cd terraform && terraform destroy
+   ```
+   If this gets stuck on the VPC, delete the EFS file system and the two security groups called `security-group-for-inbound-nfs-...` and `security-group-for-outbound-nfs-...`, then run it again. SageMaker Studio creates these itself, so Terraform does not know about them.
+
+<br>
+
+4. **Remove What You Created Yourself**
+
+   Terraform did not create these, so delete them if you no longer need them:
+   - The `NS` record on your main domain
+   - The `github-cicd-role` IAM role and the GitHub OIDC provider
+   - The S3 bucket for the Terraform state
