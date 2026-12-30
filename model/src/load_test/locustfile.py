@@ -9,7 +9,7 @@ Don't run it at the same time as send_payments.py, or its requests end up in tha
 
 Run from the model/ folder, then open http://localhost:8089:
     uv run --with locust==2.48.0 locust -f src/load_test/locustfile.py --web-host localhost \
-        --input ../dataset/split/fraud_dataset_2019_q3.csv
+        --input ../dataset/split/fraud_dataset_2019_q2.csv
 """
 
 import random

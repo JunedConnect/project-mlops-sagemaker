@@ -1,6 +1,6 @@
 """Send past transactions to the model, so the request logger records them for the drift checks.
 
-Sends days the model has not seen (e.g. a week of 2019 Q3 for a model trained up to 2019 Q2),
+Sends days the model has not seen (e.g. a week of 2019 Q2 for a model trained on 2019 Q1),
 cleaned and turned into the 13 features by the data pipeline's own code (clean.py, features.py).
 Sending all 13 means the transformer skips the Feature Store, which only knows each card as of
 the last ingested file.
@@ -11,7 +11,7 @@ the last ingested file.
 --start        first day to send
 --batch-name   a new name for this batch of payments, which becomes its results folder in S3. Use
                <year>_<quarter>_<week>, plus what you changed if it is a manipulated copy,
-               e.g. 2019_q3_week1 or 2019_q3_week1_amt_x3
+               e.g. 2019_q2_week1 or 2019_q2_week1_amt_x3
 
 Everything else is a setting at the top of this file.
 
@@ -34,9 +34,9 @@ On kind, change MODEL_URL below, then open a way in to the model and keep it run
 
 Run from the model/ folder:
     uv run python src/drift_detection/send_payments.py \
-        --input ../dataset/split/fraud_dataset_2019_q3.csv \
-        --history ../dataset/split/fraud_dataset_2019_q2.csv \
-        --start 2019-07-01 --batch-name 2019_q3_week1
+        --input ../dataset/split/fraud_dataset_2019_q2.csv \
+        --history ../dataset/split/fraud_dataset_2019_q1.csv \
+        --start 2019-04-01 --batch-name 2019_q2_week1
 """
 
 import argparse
@@ -97,8 +97,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", required=True, help="Raw CSV file with the days to send.")
     parser.add_argument("--history", required=True, help="Raw CSV file of the quarter before --input.")
-    parser.add_argument("--start", required=True, help="First day to send, e.g. 2019-07-01.")
-    parser.add_argument("--batch-name", required=True, help="A new name for this batch of payments, e.g. 2019_q3_week1.")
+    parser.add_argument("--start", required=True, help="First day to send, e.g. 2019-04-01.")
+    parser.add_argument("--batch-name", required=True, help="A new name for this batch of payments, e.g. 2019_q2_week1.")
     args = parser.parse_args()
 
     if not re.fullmatch(r"[a-z0-9_]+", args.batch_name):

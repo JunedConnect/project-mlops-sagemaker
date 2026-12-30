@@ -31,6 +31,7 @@ Run from the model/ folder:
     uv run python pipeline/training_pipeline.py
 """
 
+import os
 from pathlib import Path
 
 import boto3
@@ -64,6 +65,9 @@ BUCKET = "mlops-sagemaker-dev-677276074604"
 PIPELINES_FOLDER = "pipelines"
 MODEL_GROUP = "mlops-sagemaker-dev"
 TRANSACTIONS_GROUP = "mlops-sagemaker-dev-transactions"
+
+# Turns off the SDK's role check, as it asks for permissions this pipeline does not use
+os.environ["SAGEMAKER_VALIDATE_ROLE"] = "false"
 
 # Compute
 SKLEARN_VERSION = "1.9-0"
