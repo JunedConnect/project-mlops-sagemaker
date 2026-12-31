@@ -1,0 +1,35 @@
+resources:
+  - ../../base-shadow
+
+images:
+  - name: fraud-transformer
+    newName: 677276074604.dkr.ecr.eu-west-2.amazonaws.com/fraud-transformer
+    newTag: 51d1ae284cb2480ec845839b43dcbb603e14f9aa
+
+patches:
+  # Feature Store group
+  - target:
+      kind: InferenceService
+      name: fraud-model-shadow
+    patch: |-
+      - op: replace
+        path: /spec/transformer/containers/0/env/0/value
+        value: mlops-sagemaker-dev-cards
+
+  # Staging model, written by "make deploy-shadow-eks" and the deploy-model-eks-shadow workflow
+  - target:
+      kind: InferenceService
+      name: fraud-model-shadow
+    patch: |-
+      - op: replace
+        path: /spec/predictor/model/storageUri
+        value: placeholder
+      - op: replace
+        path: /spec/predictor/logger/url
+        value: placeholder
+      - op: replace
+        path: /spec/predictor/logger/storage/path
+        value: placeholder
+      - op: replace
+        path: /spec/transformer/containers/0/env/1/value
+        value: placeholder

@@ -15,7 +15,7 @@ images:
     newTag: 51d1ae284cb2480ec845839b43dcbb603e14f9aa
 
 patches:
-  # The Feature Store group for this environment
+  # Feature Store group
   - target:
       kind: InferenceService
       name: fraud-model
@@ -24,7 +24,7 @@ patches:
         path: /spec/transformer/containers/0/env/0/value
         value: mlops-sagemaker-dev-cards
 
-  # The transformer needs more CPU than on kind to keep up with a load test
+  # Transformer CPU limit
   - target:
       kind: InferenceService
       name: fraud-model
@@ -33,7 +33,7 @@ patches:
         path: /spec/transformer/containers/0/resources/limits/cpu
         value: "1"
 
-  # The model that's live on this cluster, "make deploy-eks" and the deploy-model-eks workflow write these values
+  # Live model, written by "make deploy-eks" and the deploy-model-eks-prod workflow
   - target:
       kind: InferenceService
       name: fraud-model

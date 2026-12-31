@@ -9,7 +9,7 @@ images:
     newTag: local
 
 patches:
-  # The Feature Store group for this environment
+  # Feature Store group
   - target:
       kind: InferenceService
       name: fraud-model
@@ -18,7 +18,7 @@ patches:
         path: /spec/transformer/containers/0/env/0/value
         value: mlops-sagemaker-dev-cards
 
-  # The model that's live on this cluster, "make deploy-kind" writes these values
+  # Live model, written by "make deploy-kind"
   - target:
       kind: InferenceService
       name: fraud-model
@@ -36,7 +36,7 @@ patches:
         path: /spec/transformer/containers/0/env/1/value
         value: placeholder
 
-  # Gives the model the AWS keys from .env, "make aws-secret-kind" creates the secret
+  # AWS keys for the model, from "make aws-secret-kind"
   - target:
       kind: ServiceAccount
       name: storage
@@ -46,7 +46,7 @@ patches:
         value:
           - name: aws-credentials
 
-  # Gives the transformer the same keys
+  # AWS keys for the transformer
   - target:
       kind: InferenceService
       name: fraud-model

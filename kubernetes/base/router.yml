@@ -1,0 +1,54 @@
+# https://istio.io/v1.31/docs/tasks/traffic-management/mirroring/
+# Sends each payment to Production, and a copy to the shadow
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: fraud-model-router
+  namespace: model
+spec:
+  hosts:
+    - knative-local-gateway.istio-system.svc.cluster.local
+  gateways:
+    - knative-serving/knative-local-gateway
+  http:
+    - match:
+        - uri:
+            prefix: /v1/models/fraud-model:predict
+      rewrite:
+        authority: fraud-model.model.svc.cluster.local
+      route:
+        - destination:
+            host: knative-local-gateway.istio-system.svc.cluster.local
+            port:
+              number: 80
+      mirror:
+        host: knative-local-gateway.istio-system.svc.cluster.local
+        port:
+          number: 80
+
+---
+
+# Istio adds "-shadow" to the name on every copy, no matter what our models are called (turned on in the Makefile)
+# This VirtualService picks up that copy and sends it to our shadow model
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: fraud-model-router-shadow
+  namespace: model
+spec:
+  hosts:
+    - fraud-model.model.svc.cluster.local-shadow # istio always adds "-shadow" to the name on a copy, no matter what our models are called
+  gateways:
+    - knative-serving/knative-local-gateway
+  http:
+    - match:
+        - uri:
+            prefix: /v1/models/fraud-model:predict
+      rewrite:
+        authority: fraud-model-shadow.model.svc.cluster.local
+        uri: /v1/models/fraud-model-shadow:predict
+      route:
+        - destination:
+            host: knative-local-gateway.istio-system.svc.cluster.local
+            port:
+              number: 80

@@ -1,0 +1,58 @@
+# Each "placeholder" is replaced by the patch in kind/shadow/kustomization.yml or eks/shadow/kustomization.yml
+apiVersion: "serving.kserve.io/v1beta1"
+kind: "InferenceService"
+metadata:
+  name: "fraud-model-shadow"
+  namespace: model
+spec:
+  predictor:
+    minReplicas: 1
+    maxReplicas: 1
+    serviceAccountName: storage
+    model:
+      modelFormat:
+        name: sklearn
+      storageUri: placeholder
+      env:
+        - name: PREDICT_PROBA
+          value: "true"
+      resources:
+        requests:
+          cpu: 500m
+          memory: 512Mi
+        limits:
+          cpu: 750m
+          memory: 1024Mi
+    logger:
+      mode: all
+      url: placeholder
+      storage:
+        path: placeholder
+        parameters:
+          type: s3
+          format: json
+        key: logger-credentials
+      batchSize: 100
+      batchInterval: 60s
+  transformer:
+    serviceAccountName: storage
+    minReplicas: 1
+    maxReplicas: 1
+    logger:
+      mode: response
+      url: http://inference-ui.inference-ui.svc.cluster.local/shadow-answers # sends its answers to the UI
+    containers:
+      - name: kserve-container
+        image: fraud-transformer
+        env:
+          - name: CARDS_GROUP
+            value: placeholder
+          - name: THRESHOLD
+            value: placeholder
+        resources:
+          requests:
+            cpu: 250m
+            memory: 256Mi
+          limits:
+            cpu: 250m
+            memory: 512Mi

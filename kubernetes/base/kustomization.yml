@@ -1,5 +1,6 @@
 resources:
   - model.yml
+  - router.yml
   - inference-ui.yml
   - monitoring.yml
   - dashboard.yml

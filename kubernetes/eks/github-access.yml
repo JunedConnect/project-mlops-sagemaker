@@ -1,4 +1,4 @@
-# What GitHub Actions can do on this cluster: update the UI, the model and the sklearn server.
+# What GitHub Actions can do on this cluster
 # The group github-deploy is set in terraform/modules/eks/main.tf
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -9,7 +9,10 @@ rules:
     resources: ["deployments"]
     verbs: ["get", "patch"]
   - apiGroups: ["serving.kserve.io"]
-    resources: ["inferenceservices", "clusterservingruntimes"]
+    resources: ["inferenceservices"]
+    verbs: ["get", "create", "patch", "delete"]
+  - apiGroups: ["serving.kserve.io"]
+    resources: ["clusterservingruntimes"]
     verbs: ["get", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

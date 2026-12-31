@@ -1,0 +1,45 @@
+resources:
+  - ../../base-shadow
+
+images:
+  - name: fraud-transformer
+    newTag: local
+
+patches:
+  # Feature Store group
+  - target:
+      kind: InferenceService
+      name: fraud-model-shadow
+    patch: |-
+      - op: replace
+        path: /spec/transformer/containers/0/env/0/value
+        value: mlops-sagemaker-dev-cards
+
+  # Staging model, written by "make deploy-shadow-kind"
+  - target:
+      kind: InferenceService
+      name: fraud-model-shadow
+    patch: |-
+      - op: replace
+        path: /spec/predictor/model/storageUri
+        value: placeholder
+      - op: replace
+        path: /spec/predictor/logger/url
+        value: placeholder
+      - op: replace
+        path: /spec/predictor/logger/storage/path
+        value: placeholder
+      - op: replace
+        path: /spec/transformer/containers/0/env/1/value
+        value: placeholder
+
+  # AWS keys for the transformer
+  - target:
+      kind: InferenceService
+      name: fraud-model-shadow
+    patch: |-
+      - op: add
+        path: /spec/transformer/containers/0/envFrom
+        value:
+          - secretRef:
+              name: aws-credentials

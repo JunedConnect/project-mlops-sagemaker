@@ -3,11 +3,14 @@
 - `Makefile` - every command, for both clusters. `make kind` or `make eks` sets a cluster up
 - `base/` - everything both clusters share
   - `model.yml` - the InferenceService (model and transformer), loading the model from S3
-  - `inference-ui.yml` - Deployment for the UI
-  - `monitoring.yml` - PodMonitor so Prometheus collects the model's metrics
-  - `dashboard.yml` - Grafana dashboard for the model, loaded by Grafana automatically
+  - `router.yml` - tells Istio to send each payment from the UI to the live model, and a copy to the shadow
+  - `inference-ui.yml` - Deployment for the UI, and permission for it to read if each model is ready
+  - `monitoring.yml` - PodMonitor so Prometheus collects the metrics of the live model and the shadow
+  - `dashboard.yml` - Grafana dashboard with a dropdown for Production or Shadow, loaded by Grafana automatically
+- `base-shadow/` - the shadow, a second InferenceService that runs the Staging model
 - `kind/` and `eks/` - only what is different on that cluster
-  - `kustomization.yml` - starts from `base/` and adds what is different on that cluster, including the live model (written by `make deploy-kind` or `make deploy-eks`, and by the `deploy-model-eks` workflow for EKS)
+  - `kustomization.yml` - starts from `base/` and adds what is different on that cluster, including the live model (written by `make deploy-kind` or `make deploy-eks`, and by the `deploy-model-eks-prod` workflow for EKS)
+  - `shadow/kustomization.yml` - starts from `base-shadow/` and adds what is different on that cluster, including the Staging model (written by `make deploy-shadow-kind` or `make deploy-shadow-eks`, and by the `deploy-model-eks-shadow` workflow for EKS)
   - `inference-ui-service.yml` - the UI's Service, a localhost port on kind and internal only on EKS
   - `helm-values/kserve-values.yml` - which model server image KServe uses
   - `helm-values/prom-graf-values.yml` - settings for the Prometheus and Grafana chart
@@ -60,9 +63,18 @@ Knative's controller looks up the model and transformer images in ECR before it 
 
 - [Autoscaling with Knative](https://kserve.github.io/website/docs/model-serving/predictive-inference/autoscaling/kpa-autoscaler)
 
-### Request logger (`base/model.yml`)
+### Request logger (`base/model.yml`, `base-shadow/model.yml`)
 
 - [Store logs in blob storage](https://kserve.github.io/website/docs/model-serving/predictive-inference/logger/blob-storage-logger)
+- [Send logs to an address (how the shadow's answers reach the UI)](https://kserve.github.io/website/docs/model-serving/predictive-inference/logger/basic-logger)
+
+### Shadow deployment (`base/router.yml`)
+
+The UI only sends a payment once, and Istio makes the copy. Istio adds `-shadow` to the end of the host name on every copy, regardless of what the models are called. The second VirtualService picks up that name and sends the copy to the shadow. This is turned off in newer versions of Istio, so the `make install-dependencies-kind` and `make install-dependencies-eks` commands turn it on when they install Istio (`DISABLE_SHADOW_HOST_SUFFIX=false`). Without it, every payment goes to the live model twice.
+
+- [How a payment reaches the Production model and the shadow model, step by step](base/router.md)
+- [Traffic mirroring (Istio 1.31)](https://istio.io/v1.31/docs/tasks/traffic-management/mirroring/)
+- [VirtualService fields, such as `hosts`, `match`, `rewrite` and `mirror` (Istio 1.31)](https://istio.io/v1.31/docs/reference/config/networking/virtual-service/)
 
 ### Monitoring (`Makefile`, `helm-values/prom-graf-values.yml`, `base/monitoring.yml`, `base/dashboard.yml`)
 

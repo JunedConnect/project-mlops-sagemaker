@@ -17,6 +17,32 @@ data:
         "to": "now"
       },
       "refresh": "30s",
+      "templating": {
+        "list": [
+          {
+            "name": "model",
+            "label": "Model",
+            "type": "custom",
+            "query": "Production : fraud-model, Shadow : fraud-model-shadow",
+            "current": {
+              "text": "Production",
+              "value": "fraud-model"
+            },
+            "options": [
+              {
+                "text": "Production",
+                "value": "fraud-model",
+                "selected": true
+              },
+              {
+                "text": "Shadow",
+                "value": "fraud-model-shadow",
+                "selected": false
+              }
+            ]
+          }
+        ]
+      },
       "panels": [
         {
           "type": "timeseries",
@@ -45,7 +71,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "sum(rate(request_predict_seconds_count{component=\"transformer\"}[5m]))",
+              "expr": "sum(rate(request_predict_seconds_count{component=\"transformer\", model_name=\"$model\"}[5m]))",
               "legendFormat": "requests"
             }
           ]
@@ -78,7 +104,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "sum(increase(request_predict_seconds_count{component=\"transformer\"}[$__range]))",
+              "expr": "sum(increase(request_predict_seconds_count{component=\"transformer\", model_name=\"$model\"}[$__range]))",
               "instant": true
             }
           ],
@@ -116,7 +142,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "histogram_quantile(0.5, sum by (le) (rate(request_preprocess_seconds_bucket{component=\"transformer\"}[5m]))) * 1000",
+              "expr": "histogram_quantile(0.5, sum by (le) (rate(request_preprocess_seconds_bucket{component=\"transformer\", model_name=\"$model\"}[5m]))) * 1000",
               "legendFormat": "p50"
             },
             {
@@ -125,7 +151,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "histogram_quantile(0.95, sum by (le) (rate(request_preprocess_seconds_bucket{component=\"transformer\"}[5m]))) * 1000",
+              "expr": "histogram_quantile(0.95, sum by (le) (rate(request_preprocess_seconds_bucket{component=\"transformer\", model_name=\"$model\"}[5m]))) * 1000",
               "legendFormat": "p95"
             },
             {
@@ -134,7 +160,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "histogram_quantile(0.99, sum by (le) (rate(request_preprocess_seconds_bucket{component=\"transformer\"}[5m]))) * 1000",
+              "expr": "histogram_quantile(0.99, sum by (le) (rate(request_preprocess_seconds_bucket{component=\"transformer\", model_name=\"$model\"}[5m]))) * 1000",
               "legendFormat": "p99"
             }
           ]
@@ -166,7 +192,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "histogram_quantile(0.5, sum by (le) (rate(request_predict_seconds_bucket{component=\"predictor\"}[5m]))) * 1000",
+              "expr": "histogram_quantile(0.5, sum by (le) (rate(request_predict_seconds_bucket{component=\"predictor\", model_name=\"$model\"}[5m]))) * 1000",
               "legendFormat": "p50"
             },
             {
@@ -175,7 +201,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "histogram_quantile(0.95, sum by (le) (rate(request_predict_seconds_bucket{component=\"predictor\"}[5m]))) * 1000",
+              "expr": "histogram_quantile(0.95, sum by (le) (rate(request_predict_seconds_bucket{component=\"predictor\", model_name=\"$model\"}[5m]))) * 1000",
               "legendFormat": "p95"
             },
             {
@@ -184,7 +210,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "histogram_quantile(0.99, sum by (le) (rate(request_predict_seconds_bucket{component=\"predictor\"}[5m]))) * 1000",
+              "expr": "histogram_quantile(0.99, sum by (le) (rate(request_predict_seconds_bucket{component=\"predictor\", model_name=\"$model\"}[5m]))) * 1000",
               "legendFormat": "p99"
             }
           ]
@@ -216,7 +242,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "histogram_quantile(0.5, sum by (le) (rate(request_predict_seconds_bucket{component=\"transformer\"}[5m]))) * 1000",
+              "expr": "histogram_quantile(0.5, sum by (le) (rate(request_predict_seconds_bucket{component=\"transformer\", model_name=\"$model\"}[5m]))) * 1000",
               "legendFormat": "p50"
             },
             {
@@ -225,7 +251,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "histogram_quantile(0.95, sum by (le) (rate(request_predict_seconds_bucket{component=\"transformer\"}[5m]))) * 1000",
+              "expr": "histogram_quantile(0.95, sum by (le) (rate(request_predict_seconds_bucket{component=\"transformer\", model_name=\"$model\"}[5m]))) * 1000",
               "legendFormat": "p95"
             },
             {
@@ -234,7 +260,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "histogram_quantile(0.99, sum by (le) (rate(request_predict_seconds_bucket{component=\"transformer\"}[5m]))) * 1000",
+              "expr": "histogram_quantile(0.99, sum by (le) (rate(request_predict_seconds_bucket{component=\"transformer\", model_name=\"$model\"}[5m]))) * 1000",
               "legendFormat": "p99"
             }
           ]
@@ -266,7 +292,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "histogram_quantile(0.5, sum by (le) (rate(request_postprocess_seconds_bucket{component=\"transformer\"}[5m]))) * 1000",
+              "expr": "histogram_quantile(0.5, sum by (le) (rate(request_postprocess_seconds_bucket{component=\"transformer\", model_name=\"$model\"}[5m]))) * 1000",
               "legendFormat": "p50"
             },
             {
@@ -275,7 +301,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "histogram_quantile(0.95, sum by (le) (rate(request_postprocess_seconds_bucket{component=\"transformer\"}[5m]))) * 1000",
+              "expr": "histogram_quantile(0.95, sum by (le) (rate(request_postprocess_seconds_bucket{component=\"transformer\", model_name=\"$model\"}[5m]))) * 1000",
               "legendFormat": "p95"
             },
             {
@@ -284,7 +310,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "histogram_quantile(0.99, sum by (le) (rate(request_postprocess_seconds_bucket{component=\"transformer\"}[5m]))) * 1000",
+              "expr": "histogram_quantile(0.99, sum by (le) (rate(request_postprocess_seconds_bucket{component=\"transformer\", model_name=\"$model\"}[5m]))) * 1000",
               "legendFormat": "p99"
             }
           ]
@@ -352,7 +378,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"model\", deployment=~\"fraud-model-predictor-.*\"})",
+              "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"model\", deployment=~\"$model-predictor-.*\"})",
               "legendFormat": "Model"
             },
             {
@@ -361,7 +387,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"model\", deployment=~\"fraud-model-transformer-.*\"})",
+              "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"model\", deployment=~\"$model-transformer-.*\"})",
               "legendFormat": "Transformer"
             }
           ]
@@ -425,7 +451,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "max(sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"model\", pod=~\"fraud-model-predictor-.*\", container=\"kserve-container\"}[5m])) / sum by (pod) (kube_pod_container_resource_limits{namespace=\"model\", pod=~\"fraud-model-predictor-.*\", container=\"kserve-container\", resource=\"cpu\"}))",
+              "expr": "max(sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"model\", pod=~\"$model-predictor-.*\", container=\"kserve-container\"}[5m])) / sum by (pod) (kube_pod_container_resource_limits{namespace=\"model\", pod=~\"$model-predictor-.*\", container=\"kserve-container\", resource=\"cpu\"}))",
               "legendFormat": "Model"
             },
             {
@@ -434,7 +460,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "max(sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"model\", pod=~\"fraud-model-transformer-.*\", container=\"kserve-container\"}[5m])) / sum by (pod) (kube_pod_container_resource_limits{namespace=\"model\", pod=~\"fraud-model-transformer-.*\", container=\"kserve-container\", resource=\"cpu\"}))",
+              "expr": "max(sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"model\", pod=~\"$model-transformer-.*\", container=\"kserve-container\"}[5m])) / sum by (pod) (kube_pod_container_resource_limits{namespace=\"model\", pod=~\"$model-transformer-.*\", container=\"kserve-container\", resource=\"cpu\"}))",
               "legendFormat": "Transformer"
             }
           ]
@@ -498,7 +524,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "max(sum by (pod) (container_memory_working_set_bytes{namespace=\"model\", pod=~\"fraud-model-predictor-.*\", container=\"kserve-container\"}) / sum by (pod) (kube_pod_container_resource_limits{namespace=\"model\", pod=~\"fraud-model-predictor-.*\", container=\"kserve-container\", resource=\"memory\"}))",
+              "expr": "max(sum by (pod) (container_memory_working_set_bytes{namespace=\"model\", pod=~\"$model-predictor-.*\", container=\"kserve-container\"}) / sum by (pod) (kube_pod_container_resource_limits{namespace=\"model\", pod=~\"$model-predictor-.*\", container=\"kserve-container\", resource=\"memory\"}))",
               "legendFormat": "Model"
             },
             {
@@ -507,7 +533,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "max(sum by (pod) (container_memory_working_set_bytes{namespace=\"model\", pod=~\"fraud-model-transformer-.*\", container=\"kserve-container\"}) / sum by (pod) (kube_pod_container_resource_limits{namespace=\"model\", pod=~\"fraud-model-transformer-.*\", container=\"kserve-container\", resource=\"memory\"}))",
+              "expr": "max(sum by (pod) (container_memory_working_set_bytes{namespace=\"model\", pod=~\"$model-transformer-.*\", container=\"kserve-container\"}) / sum by (pod) (kube_pod_container_resource_limits{namespace=\"model\", pod=~\"$model-transformer-.*\", container=\"kserve-container\", resource=\"memory\"}))",
               "legendFormat": "Transformer"
             }
           ]

@@ -5,6 +5,43 @@ metadata:
 
 ---
 
+# Lets the UI read if each model is ready
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: inference-ui
+  namespace: inference-ui
+
+---
+
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: inference-ui
+  namespace: model
+rules:
+  - apiGroups: ["serving.kserve.io"]
+    resources: ["inferenceservices"]
+    verbs: ["get"]
+
+---
+
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: inference-ui
+  namespace: model
+subjects:
+  - kind: ServiceAccount
+    name: inference-ui
+    namespace: inference-ui
+roleRef:
+  kind: Role
+  name: inference-ui
+  apiGroup: rbac.authorization.k8s.io
+
+---
+
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -22,6 +59,7 @@ spec:
       labels:
         app: inference-ui
     spec:
+      serviceAccountName: inference-ui
       containers:
         - name: inference-ui
           image: inference-ui
@@ -29,7 +67,7 @@ spec:
             - containerPort: 8080
           env:
             - name: MODEL_URL
-              value: http://fraud-model.model.svc.cluster.local/v1/models/fraud-model:predict
+              value: http://knative-local-gateway.istio-system.svc.cluster.local/v1/models/fraud-model:predict
           readinessProbe:
             httpGet:
               path: /healthz

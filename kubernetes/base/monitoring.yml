@@ -8,8 +8,12 @@ spec:
     matchNames:
       - model
   selector:
-    matchLabels:
-      serving.kserve.io/inferenceservice: fraud-model # predictor and transformer pods
+    matchExpressions:
+      - key: serving.kserve.io/inferenceservice # predictor and transformer pods
+        operator: In
+        values:
+          - fraud-model
+          - fraud-model-shadow
   podTargetLabels:
     - component # tags each metric with predictor or transformer
   podMetricsEndpoints:
