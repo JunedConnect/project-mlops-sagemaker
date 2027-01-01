@@ -36,19 +36,25 @@
     aside { position: sticky; top: 20px; display: grid; gap: 16px; }
     .check { width: 100%; border: 0; border-radius: 8px; padding: 12px; font: inherit; font-size: 1rem; font-weight: 600; color: white; background: #2d5be3; cursor: pointer; }
     .check:disabled { background: #8aa2ec; cursor: wait; }
-    .result { border-radius: 10px; padding: 14px 16px; margin-top: 12px; font-size: 1.15rem; font-weight: 600; text-align: center; background: #f4f5f7; color: #8c959f; }
+    .result { border-radius: 10px; padding: 14px 16px; font-size: .9rem; font-weight: 500; text-align: center; background: #f4f5f7; color: #57606a; }
     .result.fraud { background: #fde2e2; color: #a11; }
     .result.ok { background: #e1f5e4; color: #186b2c; }
     .result.error { background: #fff4d6; color: #7a5a00; font-weight: normal; font-size: .88rem; text-align: left; }
     .result .verdict { font-size: 1.3rem; }
-    .result .explain { font-size: .85rem; font-weight: normal; color: #1f2328; margin-top: 6px; text-align: left; }
-    .scale { position: relative; height: 8px; border-radius: 4px; background: #e6e8eb; margin: 14px 0 4px; }
+    .result .explain { font-size: .85rem; font-weight: normal; color: #1f2328; }
+    .scale { position: relative; height: 8px; border-radius: 4px; background: #d0d7de; margin: 14px 0 10px; }
     .scale .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
     .fraud .scale .fill { background: #d1242f; }
     .ok .scale .fill { background: #1a7f37; }
-    .scale .cutoff { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #1f2328; }
-    .scale-labels { display: flex; justify-content: space-between; font-size: .72rem; font-weight: normal; color: #656d76; }
+    .scale .limit { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #1f2328; }
 
+    .title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px; }
+    .badge { font-size: .74rem; font-weight: 600; padding: 2px 9px; border-radius: 10px; background: #e6e8eb; color: #57606a; }
+    .badge.on { background: #e1f5e4; color: #186b2c; }
+    .compare { margin: 10px 0 0; font-size: .85rem; font-weight: 600; text-align: center; }
+
+    summary { cursor: pointer; font-weight: 600; font-size: .95rem; }
+    .worked-out .note { margin-top: 6px; }
     .worked-out dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0; }
     .worked-out dt { color: #57606a; }
     .worked-out dt code { display: block; color: #8c959f; font-size: .74rem; }
@@ -78,7 +84,7 @@
             <label for="category">Category</label>
             <select id="category" name="category">
               {% for c in categories %}
-                <option {% if c == "shopping_net" %}selected{% endif %}>{{ c }}</option>
+                <option value="{{ c }}" {% if c == "shopping_net" %}selected{% endif %}>{{ c | replace("_net", " (online)") | replace("_pos", " (in store)") | replace("_", " ") | capitalize }}</option>
               {% endfor %}
             </select>
           </div>
@@ -159,23 +165,41 @@
           </div>
         </div>
       </section>
+
+      <details class="card wide worked-out" data-for="full">
+        <summary>Values worked out from this form</summary>
+        <p class="note">The model does not use the date or the minutes directly. It uses these four values instead.</p>
+        <dl>
+          <dt>Hour of the day <code>hour</code></dt>                                     <dd id="calc_hour"></dd>
+          <dt>Day of the week <code>day_of_week</code></dt>                              <dd id="calc_day"></dd>
+          <dt>Amount compared with the 30 day average <code>amt_vs_card_mean_30d</code></dt>  <dd id="calc_ratio"></dd>
+          <dt>Seconds since the last transaction <code>secs_since_last_txn</code></dt>   <dd id="calc_secs"></dd>
+        </dl>
+      </details>
     </div>
 
     <aside>
       <section class="card">
-        <button class="check" type="submit">Check</button>
-        <div class="result" id="result">The answer appears here</div>
+        <button class="check" type="submit">Check payment</button>
       </section>
 
-      <section class="card worked-out" data-for="full">
-        <h2>Worked out for the model</h2>
-        <p class="note">Calculated from what you entered, the same way as the training data.</p>
-        <dl>
-          <dt>Hour <code>hour</code></dt>                                     <dd id="calc_hour"></dd>
-          <dt>Day of week <code>day_of_week</code></dt>                       <dd id="calc_day"></dd>
-          <dt>Amount ÷ 30 day average <code>amt_vs_card_mean_30d</code></dt>  <dd id="calc_ratio"></dd>
-          <dt>Seconds since last <code>secs_since_last_txn</code></dt>        <dd id="calc_secs"></dd>
-        </dl>
+      <section class="card">
+        <div class="title">
+          <h2>Production model</h2>
+          <span class="badge" id="production-badge">Checking…</span>
+        </div>
+        <p class="note">Decides if the payment is fraud.</p>
+        <div class="result" id="result"></div>
+      </section>
+
+      <section class="card">
+        <div class="title">
+          <h2>Shadow model</h2>
+          <span class="badge" id="shadow-badge">Checking…</span>
+        </div>
+        <p class="note">A new model being tested. It gets a copy of the payment, but its answer is not used.</p>
+        <div class="result" id="shadow-result"></div>
+        <p class="compare" id="compare"></p>
       </section>
     </aside>
   </form>
@@ -184,32 +208,72 @@
 <script>
   const form = document.getElementById("form");
   const result = document.getElementById("result");
+  const shadowResult = document.getElementById("shadow-result");
+  const compare = document.getElementById("compare");
   let mode = "full";
 
-  // The transformer's answer: {fraud, probability, threshold}.
-  // Shown as a verdict, a sentence explaining it, and a bar with the score against the cut-off.
-  function showScore(r) {
-    const pct = x => (x * 100).toFixed(1) + "%";
-    const score = pct(r.probability);
-    const cutoff = pct(r.threshold);
-    const explain = r.fraud
-      ? `Fraud score ${score}. Anything scoring ${cutoff} or more is flagged as fraud, so this one is flagged.`
-      : `Fraud score ${score}. Only transactions scoring ${cutoff} or more are flagged, so this one is not.`;
-    result.className = "result " + (r.fraud ? "fraud" : "ok");
-    result.innerHTML = `
+  // The transformer's answer: {fraud, probability, threshold}
+  const pct = x => (x * 100).toFixed(1) + "%";
+  function showScore(box, r) {
+    box.className = "result " + (r.fraud ? "fraud" : "ok");
+    box.innerHTML = `
       <div class="verdict">${r.fraud ? "Fraud" : "Not fraud"}</div>
-      <div class="explain">${explain}</div>
-      <div class="scale" title="Fraud score ${score}, cut-off ${cutoff}">
+      <div class="scale">
         <div class="fill" style="width: ${r.probability * 100}%"></div>
-        <div class="cutoff" style="left: ${r.threshold * 100}%"></div>
+        <div class="limit" style="left: ${r.threshold * 100}%"></div>
       </div>
-      <div class="scale-labels"><span>0%</span><span>cut-off ${cutoff}</span><span>100%</span></div>
-      <div class="explain">The fraud score is how strongly the model thinks this looks like fraud. The cut-off was chosen when the model was trained.</div>`;
+      <div class="explain">Fraud score <b>${pct(r.probability)}</b>. This model counts ${pct(r.threshold)} or more as fraud.</div>`;
   }
 
-  function showResult(kind, text) {
-    result.className = "result " + kind;
-    result.textContent = text;
+  function showResult(kind, text, box = result) {
+    box.className = "result " + kind;
+    box.textContent = text;
+  }
+
+  // Shows KServe's status next to each model: Running, Not ready, Not deployed or Unknown
+  let shadowStatus = "";
+  let latestId = null;
+  async function checkModels() {
+    const status = await fetch("model-status").then(r => r.json()).catch(() => ({}));
+    for (const model of ["production", "shadow"]) {
+      const badge = document.getElementById(model + "-badge");
+      badge.textContent = status[model] || "Unknown";
+      badge.classList.toggle("on", status[model] === "Running");
+    }
+    if (status.shadow !== shadowStatus) {
+      shadowStatus = status.shadow;
+      if (latestId === null) clearShadow();
+    }
+  }
+
+  // The shadow's answer comes separately, so keep asking for it for 10 seconds
+  async function showShadow(id, production) {
+    latestId = id;
+    await checkModels();
+    if (id !== latestId) return; // another payment was sent
+    if (shadowMessages[shadowStatus]) return clearShadow();
+    showResult("", "Waiting for its answer…", shadowResult);
+    for (let i = 0; i < 20; i++) {
+      const body = await fetch("shadow-answers/" + id).then(r => r.json()).catch(() => ({}));
+      if (id !== latestId) return;
+      if (body.result) {
+        showScore(shadowResult, body.result);
+        compare.textContent = body.result.fraud === production.fraud ? "Both models agree" : "The models do not agree";
+        return;
+      }
+      await new Promise(done => setTimeout(done, 500));
+    }
+    if (id === latestId) showResult("error", "The shadow model did not answer within 10 seconds.", shadowResult);
+  }
+
+  const shadowMessages = {
+    "Not deployed": "There is no shadow model at the moment. Payments only go to the Production model.",
+    "Not ready": "The shadow model is deployed, but it is not ready yet.",
+  };
+  function clearShadow() {
+    latestId = null;
+    compare.textContent = "";
+    showResult("", shadowMessages[shadowStatus] || "Its answer appears here", shadowResult);
   }
 
   // Switch between the two modes. Hidden fields are disabled so they are not checked or sent.
@@ -221,12 +285,15 @@
         box.hidden = box.dataset.for !== mode;
         box.querySelectorAll("input, select").forEach(el => el.disabled = box.hidden);
       });
-      showResult("", "The answer appears here");
+      showResult("", "Its answer appears here");
+      clearShadow();
     });
   });
   document.querySelector(".switch button.active").click();
+  checkModels();
+  setInterval(checkModels, 10000);
 
-  // Live hints and the "Worked out for the model" values. app.py does the same sums when sending.
+  // Live hints and the worked out values. app.py does the same sums when sending.
   // Day of week uses Monday = 0, as in features.py (JavaScript's getDay() uses Sunday = 0).
   const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   const show = (id, value) => document.getElementById(id).textContent = value;
@@ -249,6 +316,8 @@
     const button = form.querySelector(".check");
     button.disabled = true;
     button.textContent = "Checking…";
+    showResult("", "Waiting for its answer…");
+    clearShadow();
     const data = { mode, ...Object.fromEntries(new FormData(form)) };
     try {
       const response = await fetch("predict", {
@@ -258,18 +327,16 @@
       });
       const body = await response.json();
       if (body.error) {
-        showResult("error", "Error: " + body.error);
-      } else if (typeof body.result === "object") {
-        // From the transformer: {fraud, probability, threshold}.
-        showScore(body.result);
+        showResult("error", body.error);
       } else {
-        showResult(body.result === 1 ? "fraud" : "ok", body.result === 1 ? "Fraud" : "Not fraud");
+        showScore(result, body.result);
+        showShadow(body.id, body.result);
       }
     } catch (e) {
-      showResult("error", "Error: " + e);
+      showResult("error", "The page could not reach its server. Try again.");
     }
     button.disabled = false;
-    button.textContent = "Check";
+    button.textContent = "Check payment";
   });
 </script>
 </body>
