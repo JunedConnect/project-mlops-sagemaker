@@ -21,10 +21,14 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       id-token: write
+      contents: read
     outputs:
       version: ${{ steps.find.outputs.version }}
 
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Login to AWS
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -47,6 +51,17 @@ jobs:
             --query 'Results[0].ModelPackage.ModelPackageVersion' --output text)
           if [ "$VERSION" = None ]; then echo "No $STATUS model in $STAGE"; exit 1; fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Check the model has run as a shadow
+        if: inputs.action == 'promote'
+        env:
+          VERSION: ${{ steps.find.outputs.version }}
+        run: |
+          SHADOW_VERSION=$(grep -A1 "path: /spec/predictor/logger/storage/path" kubernetes/eks/shadow/kustomization.yml | awk '/value/ {print $2}')
+          if [ "$SHADOW_VERSION" != "v$VERSION" ]; then
+            echo "::error::Version $VERSION has not run as a shadow. Run 4C-deploy-model-eks-shadow first"
+            exit 1
+          fi
 
       - name: Show what will change
         env:
@@ -110,6 +125,14 @@ jobs:
     permissions:
       id-token: write
       contents: write
-    uses: ./.github/workflows/4C-deploy-model-eks.yml
+    uses: ./.github/workflows/4D-deploy-model-eks-prod.yml
+
+  remove-shadow:
+    if: inputs.action == 'promote'
+    needs: deploy-model
+    permissions:
+      id-token: write
+      contents: write
+    uses: ./.github/workflows/4C-deploy-model-eks-shadow.yml
     with:
-      stage: Production
+      action: remove

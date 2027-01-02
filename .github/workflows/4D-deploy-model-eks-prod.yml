@@ -1,0 +1,73 @@
+name: 4D-deploy-model-eks-prod
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+jobs:
+  deploy-model:
+    runs-on: ubuntu-24.04
+    env:
+      MODEL_GROUP: mlops-sagemaker-dev
+      MODEL_STAGE: Production
+    permissions:
+      id-token: write
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Login to AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::677276074604:role/github-cicd-role
+          role-session-name: github-actions-session
+          aws-region: eu-west-2
+
+      - name: Find the model
+        run: |
+          MODEL_ARN=$(aws sagemaker search --resource ModelPackage --sort-by CreationTime --sort-order Descending \
+            --search-expression '{"Filters": [{"Name": "ModelPackageGroupName", "Operator": "Equals", "Value": "'$MODEL_GROUP'"}, {"Name": "ModelLifeCycle.Stage", "Operator": "Equals", "Value": "'$MODEL_STAGE'"}, {"Name": "ModelLifeCycle.StageStatus", "Operator": "Equals", "Value": "Active"}]}' \
+            --query 'Results[0].ModelPackage.ModelPackageArn' --output text)
+          if [ "$MODEL_ARN" = None ]; then echo "No model in $MODEL_STAGE"; exit 1; fi
+          MODEL_URI=$(aws sagemaker describe-model-package --model-package-name $MODEL_ARN \
+            --query 'InferenceSpecification.Containers[0].ModelDataUrl' --output text)
+          EVALUATION=$(aws sagemaker describe-model-package --model-package-name $MODEL_ARN \
+            --query 'ModelMetrics.ModelQuality.Statistics.S3Uri' --output text)
+          aws s3 cp $EVALUATION $RUNNER_TEMP/evaluation.json
+          THRESHOLD=$(jq -e '.threshold' $RUNNER_TEMP/evaluation.json)
+          echo "VERSION=${MODEL_ARN##*/}" >> "$GITHUB_ENV"
+          echo "MODEL_URI=$MODEL_URI" >> "$GITHUB_ENV"
+          echo "LOG_URL=$(echo $MODEL_URI | cut -d/ -f1-3)/logs" >> "$GITHUB_ENV"
+          echo "THRESHOLD=$THRESHOLD" >> "$GITHUB_ENV"
+
+      - name: Update the model
+        run: |
+          sed -i \
+            -e "\|path: /spec/predictor/model/storageUri|{n;s|value: .*|value: $MODEL_URI|}" \
+            -e "\|path: /spec/predictor/logger/url|{n;s|value: .*|value: $LOG_URL|}" \
+            -e "\|path: /spec/predictor/logger/storage/path|{n;s|value: .*|value: v$VERSION|}" \
+            -e "\|path: /spec/transformer/containers/0/env/1/value|{n;s|value: .*|value: \"$THRESHOLD\"|}" \
+            kubernetes/eks/kustomization.yml
+
+      - name: Deploy to EKS
+        run: |
+          aws eks update-kubeconfig --name mlops-sagemaker-dev --region eu-west-2
+          kubectl patch inferenceservice fraud-model -n model --type json --patch '[
+            {"op": "replace", "path": "/spec/predictor/model/storageUri", "value": "'$MODEL_URI'"},
+            {"op": "replace", "path": "/spec/predictor/logger/url", "value": "'$LOG_URL'"},
+            {"op": "replace", "path": "/spec/predictor/logger/storage/path", "value": "v'$VERSION'"},
+            {"op": "replace", "path": "/spec/transformer/containers/0/env/1/value", "value": "'$THRESHOLD'"}
+          ]'
+
+      - name: Commit what was deployed
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add kubernetes/eks
+          if ! git diff --cached --quiet; then
+            git commit -m "Deploy model v$VERSION to EKS"
+            git pull --rebase
+            git push
+          fi

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "promote: move the Development model to Staging. reject: mark the Staging model as Rejected"
+        description: "promote: move the Development model to Staging and run it as a shadow. reject: mark the Staging model as Rejected and remove the shadow"
         required: true
         type: choice
         default: promote
@@ -67,3 +67,12 @@ jobs:
           aws sagemaker update-model-package --model-package-arn $MODEL_GROUP_ARN/$VERSION \
             --model-life-cycle "Stage=Staging,StageStatus=Rejected,StageDescription=Rejected in Staging"
           echo "Version $VERSION is now Rejected" >> "$GITHUB_STEP_SUMMARY"
+
+  shadow:
+    needs: promote-model
+    permissions:
+      id-token: write
+      contents: write
+    uses: ./.github/workflows/4C-deploy-model-eks-shadow.yml
+    with:
+      action: ${{ inputs.action == 'promote' && 'deploy' || 'remove' }}

@@ -157,12 +157,12 @@ deploy-eks: use-eks
 	$(call wait-for-model,fraud-model)
 	kubectl rollout status deployment/inference-ui -n inference-ui --timeout=120s
 
-# Run deploy-eks first. To test a different transformer: make deploy-shadow-eks TRANSFORMER_TAG=<tag>
+# Run deploy-eks first
 deploy-shadow-eks: MODEL_STAGE = Staging
 deploy-shadow-eks: use-eks
 	$(find-model) && \
 	$(call write-model,eks/shadow)
-	TAG=$(or $(TRANSFORMER_TAG),$$(sed -n '\|newName: .*/fraud-transformer$$|{n;s|.*newTag: ||p}' eks/kustomization.yml)) && \
+	TAG=$$(sed -n '\|newName: .*/fraud-transformer$$|{n;s|.*newTag: ||p}' eks/kustomization.yml) && \
 	sed -i "s|newTag: .*|newTag: $$TAG|" eks/shadow/kustomization.yml
 	kubectl apply -k eks/shadow/
 	$(call wait-for-model,fraud-model-shadow)

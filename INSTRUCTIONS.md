@@ -225,9 +225,10 @@ Push your changes to the `dev` branch. The workflows use the files on GitHub, no
 
 9. **Move the Model to Production**
    - In your GitHub repository, go to Settings → Environments, create one called `production` and add yourself as a required reviewer. Without this, the model goes to Production without waiting for approval
-   - Run the `promote-model-sagemaker-staging` workflow with `promote` selected. This only moves the model in the Model Registry, so nothing changes on the cluster
+   - Run the `promote-model-sagemaker-staging` workflow with `promote` selected. This moves the model to Staging, and puts it on the cluster as a [shadow](README.md#shadow-deployment)
+   - Send a few payments from the UI and compare the two models (see [Web Interface](#web-interface)). This first time they give the same answers, as they are the same model
    - Run the `promote-model-sagemaker-prod` workflow with `promote` selected. It shows which model it found and its scores, so check these and approve it
-   - Once approved, it runs the `deploy-model-eks` workflow for you, which puts the Production model on the cluster
+   - Once approved, it runs the `deploy-model-eks-prod` workflow for you, which puts the Production model on the cluster. It then removes the shadow
 
 <br>
 
@@ -235,28 +236,31 @@ Push your changes to the `dev` branch. The workflows use the files on GitHub, no
 
 | What you want to do | What to run |
 |---------------------|-------------|
-| **Release a new model** | These workflows in order: `run-training-pipeline`, `promote-model-sagemaker-staging`, `promote-model-sagemaker-prod` |
-| **Turn down a model in Staging** | The `promote-model-sagemaker-staging` workflow with `reject` selected |
-| **Go back to the previous model** | The `promote-model-sagemaker-prod` workflow with `rollback` selected |
-| **Deploy a model without promoting it** | The `deploy-model-eks` workflow |
-| **Deploy a new image** | The `docker-build-push-deploy-eks` workflow with "Deploy to EKS" on |
-| **Change anything else in the Kubernetes files** | `make deploy-eks`. This does not include `helm-values/`, which is only used by `make eks` |
+| **Release a new model** | These workflows in order: `run-training-pipeline`, `promote-model-sagemaker-staging`, `promote-model-sagemaker-prod`. Before the last one, compare the new model with the live one in the UI. It stops if the model has not run as a shadow |
+| **Turn down a model in Staging** | The `promote-model-sagemaker-staging` workflow with `reject` selected. This also removes the shadow |
+| **Go back to the previous model** | The `promote-model-sagemaker-prod` workflow with `rollback` selected. This does not change the transformer |
+| **Deploy the Production model again** | The `deploy-model-eks-prod` workflow |
+| **Start or remove the shadow by hand** | The `deploy-model-eks-shadow` workflow with `deploy` or `remove` selected. It needs a model in Staging to start. It always uses the same transformer as Production |
+| **Deploy a new image** | The `docker-build-push-deploy-eks` workflow with "Deploy to EKS" on. If you deploy a new transformer while a shadow is running, run the `deploy-model-eks-shadow` workflow again, so the shadow uses the new one too |
+| **Change anything else in the Kubernetes files** | `make deploy-eks`. This does not include `helm-values/`, which is only used by `make eks`, or the shadow's files, which are used by `make deploy-shadow-eks` |
 
-Three of these workflows commit the change to GitHub for you: `promote-model-sagemaker-prod`, `deploy-model-eks` and `docker-build-push-deploy-eks`. Run `git pull` after using any of them.
+The workflows that put something on the cluster also commit the change to GitHub for you, so run `git pull` after using any of these: `promote-model-sagemaker-staging`, `promote-model-sagemaker-prod`, `deploy-model-eks-shadow`, `deploy-model-eks-prod` and `docker-build-push-deploy-eks`.
 
 <br>
 
 ### The Two Ways to Deploy a Model
 
-Moving a model to Production already deploys it, so you only need these to deploy one by hand, without promoting it. Both find the Active model in the stage you choose and put it on the cluster. There is only one cluster, so it replaces the model that is running, and neither of them asks for approval.
+Moving a model to Production already deploys it, so you only need these to deploy one by hand. The workflow is only for the Production model. The command uses Production too, unless you choose another stage with `MODEL_STAGE`. There is only one cluster, so it replaces the model that is running, and neither of them asks for approval.
 
-| | `make deploy-eks` | `deploy-model-eks` workflow |
+| | `make deploy-eks` | `deploy-model-eks-prod` workflow |
 |---|---|---|
 | **Runs on** | Your computer | GitHub |
 | **Deploys** | Everything, i.e. the model, transformer, UI, dashboard and web addresses | Only the model |
 | **Use it for** | The first time, and after changing the Kubernetes files | Changing the model once everything is already running |
-| **Stages** | Development, Staging or Production | Development or Production |
+| **Stages** | Production, or the one you choose with `MODEL_STAGE` | Production |
 | **Commits for you** | No | Yes |
+
+The shadow has its own version of both, which are the `make deploy-shadow-eks` command and the `deploy-model-eks-shadow` workflow. They deploy the Staging model and leave the live one as it is. If you use the command, commit and push `kubernetes/eks/shadow/kustomization.yml` afterwards, as the `promote-model-sagemaker-prod` workflow reads it to check that the model has run as a shadow. To remove the shadow, use the `make remove-shadow-eks` command, or run the workflow with `remove` selected.
 
 <br>
 
@@ -280,6 +284,13 @@ You can run the same model on a kind cluster on your computer instead of EKS. Th
    ```
 
 If you have already moved the model to Production, run `make kind` by itself.
+
+To run a [shadow](README.md#shadow-deployment) as well:
+```bash
+cd kubernetes
+make deploy-shadow-kind
+```
+This uses the Staging model. If you do not have one yet, add `MODEL_STAGE=Development` to try it with the Development model. To remove the shadow, run `make remove-shadow-kind`.
 
 <br>
 
@@ -313,9 +324,15 @@ The dashboard is called **Fraud model**.
 
 ### Web Interface
 
-The UI has two ways of checking a payment. Both are already filled in with an example, so you can press **Check** straight away:
+The UI has two ways of checking a payment. Both are already filled in with an example, so you can press **Check payment** straight away:
 - **All features** - The manual way. You fill in everything yourself, including the card's history, which is useful for trying things out
 - **Look up card** - The automatic way. You only fill in the payment and the card number, and the rest comes from the Feature Store. This is how it would work in production, as a real payment does not come with the card's history
+
+The answers are shown in two boxes:
+- **Production model** - This is the answer that counts
+- **Shadow model** - This is what the Staging model would have said, and whether the two agree. If there is no shadow, it says so
+
+The label on each box shows if that model is **Running**, **Not ready** (it is still starting, or something is wrong) or **Not deployed**. **Unknown** means the UI could not find out.
 
 <br>
 
@@ -352,7 +369,7 @@ curl "<address>/v1/models/fraud-model:predict" \
   }'
 ```
 
-The `Host` line stays the same on both clusters. It tells Istio to send the payment to the model.
+The `Host` line stays the same on both clusters. It tells Istio to send the payment to the model. This goes straight to the Production model, so the shadow does not get a copy.
 
 It returns `fraud` (true or false), `probability` (the fraud score) and `threshold` (a score above this counts as fraud).
 
@@ -362,7 +379,7 @@ The date has to be later than the card's last payment in the Feature Store, othe
 
 ## Testing the Model
 
-There are two scripts for testing the live model, and both of them send it payments from the dataset. `send_payments.py` is for checking drift, and `locustfile.py` is for seeing how the model copes with a lot of payments at once.
+There are two scripts for testing the live model, and both of them send it payments from the dataset. `send_payments.py` is for checking drift, and `locustfile.py` is for seeing how the model copes with a lot of payments at once. The shadow does not get a copy of these.
 
 They use the EKS cluster by default. To use kind instead, change `MODEL_URL` at the top of the script to `http://localhost:8081/v1/models/fraud-model:predict`, and keep the port-forward from the [API](#api) section running.
 
@@ -429,7 +446,9 @@ If something does not look right, these are the places to look:
 | **Did the upload start the data pipeline?** | CloudWatch → log group `/aws/lambda/mlops-sagemaker-dev-start-data-pipeline` |
 | **Did a pipeline run work?** | AWS Console → SageMaker AI → Studio → Open Studio, then Pipelines → choose the pipeline → Executions |
 | **Why did a step fail?** | Click on the step in Studio → Logs. Or CloudWatch → log group `/aws/sagemaker/ProcessingJobs` (`/aws/sagemaker/TrainingJobs` for the Train step) |
-| **Is the model running?** | `kubectl get inferenceservice,pods -n model` |
+| **Is the model running?** | The labels in the UI, or `kubectl get inferenceservice,pods -n model`. The live model is called `fraud-model` and the shadow is called `fraud-model-shadow` |
+| **Is the shadow getting the payments?** | Grafana → **Fraud model** dashboard, with **Shadow** chosen in the dropdown |
+| **Why did the shadow not start?** | `kubectl describe inferenceservice fraud-model-shadow -n model`, or the same command with `pods` instead of `inferenceservice fraud-model-shadow` |
 | **Data in the offline store** | `feature-store/` in the S3 bucket |
 | **Results of a drift check** | The summary of the `run-drift-detection-pipeline` workflow, or `monitoring/` in the S3 bucket |
 

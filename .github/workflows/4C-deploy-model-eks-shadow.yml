@@ -1,28 +1,28 @@
-name: 4C-deploy-model-eks
+name: 4C-deploy-model-eks-shadow
 
 on:
   workflow_dispatch:
     inputs:
-      stage:
-        description: Deploy the model that is in this stage
+      action:
+        description: "deploy: run the Staging model as a shadow. remove: turn the shadow off"
         required: true
         type: choice
-        default: Production
+        default: deploy
         options:
-          - Development
-          - Production
+          - deploy
+          - remove
   workflow_call:
     inputs:
-      stage:
+      action:
         required: true
         type: string
 
 jobs:
-  deploy-model:
+  deploy-shadow:
     runs-on: ubuntu-24.04
     env:
       MODEL_GROUP: mlops-sagemaker-dev
-      MODEL_STAGE: ${{ inputs.stage }}
+      MODEL_STAGE: Staging
     permissions:
       id-token: write
       contents: write
@@ -39,6 +39,7 @@ jobs:
           aws-region: eu-west-2
 
       - name: Find the model
+        if: inputs.action == 'deploy'
         run: |
           MODEL_ARN=$(aws sagemaker search --resource ModelPackage --sort-by CreationTime --sort-order Descending \
             --search-expression '{"Filters": [{"Name": "ModelPackageGroupName", "Operator": "Equals", "Value": "'$MODEL_GROUP'"}, {"Name": "ModelLifeCycle.Stage", "Operator": "Equals", "Value": "'$MODEL_STAGE'"}, {"Name": "ModelLifeCycle.StageStatus", "Operator": "Equals", "Value": "Active"}]}' \
@@ -55,29 +56,47 @@ jobs:
           echo "THRESHOLD=$THRESHOLD" >> "$GITHUB_ENV"
 
       - name: Update the model
+        if: inputs.action == 'deploy'
         run: |
           sed -i \
             -e "\|path: /spec/predictor/model/storageUri|{n;s|value: .*|value: $MODEL_URI|}" \
+            -e "\|path: /spec/predictor/logger/url|{n;s|value: .*|value: $(echo $MODEL_URI | cut -d/ -f1-3)/logs|}" \
             -e "\|path: /spec/predictor/logger/storage/path|{n;s|value: .*|value: v$VERSION|}" \
             -e "\|path: /spec/transformer/containers/0/env/1/value|{n;s|value: .*|value: \"$THRESHOLD\"|}" \
-            kubernetes/eks/kustomization.yml
+            kubernetes/eks/shadow/kustomization.yml
+
+      - name: Use the same transformer as Production
+        if: inputs.action == 'deploy'
+        run: |
+          PROD_TAG=$(grep -A1 "newName: .*/fraud-transformer$" kubernetes/eks/kustomization.yml | awk '/newTag/ {print $2}')
+          sed -i "s|newTag: .*|newTag: $PROD_TAG|" kubernetes/eks/shadow/kustomization.yml
 
       - name: Deploy to EKS
+        if: inputs.action == 'deploy'
         run: |
           aws eks update-kubeconfig --name mlops-sagemaker-dev --region eu-west-2
-          kubectl patch inferenceservice fraud-model -n model --type json --patch '[
-            {"op": "replace", "path": "/spec/predictor/model/storageUri", "value": "'$MODEL_URI'"},
-            {"op": "replace", "path": "/spec/predictor/logger/storage/path", "value": "v'$VERSION'"},
-            {"op": "replace", "path": "/spec/transformer/containers/0/env/1/value", "value": "'$THRESHOLD'"}
-          ]'
+          kubectl apply -k kubernetes/eks/shadow
+
+      - name: Wait for the shadow to be ready
+        if: inputs.action == 'deploy'
+        run: |
+          sleep 10
+          kubectl wait --for=jsonpath='{.status.conditions[?(@.type=="Ready")].status}'=True inferenceservice/fraud-model-shadow -n model --timeout=300s
 
       - name: Commit what was deployed
+        if: inputs.action == 'deploy'
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add kubernetes/eks
+          git add kubernetes/eks/shadow
           if ! git diff --cached --quiet; then
-            git commit -m "Deploy model v$VERSION to EKS"
+            git commit -m "Deploy model v$VERSION to EKS as the shadow"
             git pull --rebase
             git push
           fi
+
+      - name: Remove from EKS
+        if: inputs.action == 'remove'
+        run: |
+          aws eks update-kubeconfig --name mlops-sagemaker-dev --region eu-west-2
+          kubectl delete -k kubernetes/eks/shadow --ignore-not-found --wait=false
